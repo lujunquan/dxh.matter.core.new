@@ -47,6 +47,22 @@ public:
     /// Command sent by a Matter controller.
     virtual model::AdapterStatus SetOnOff(const std::string & physicalId, bool on) = 0;
 
+    /// Move a window covering to an absolute lift position. Positions use
+    /// Percent100ths: 0 is fully open, 10000 is fully closed.
+    virtual model::AdapterStatus SetWindowCoveringPosition(const std::string & physicalId, uint16_t percent100ths)
+    {
+        (void) physicalId;
+        (void) percent100ths;
+        return model::AdapterStatus::kNotSupported;
+    }
+
+    /// Stop an in-flight window covering movement.
+    virtual model::AdapterStatus StopWindowCovering(const std::string & physicalId)
+    {
+        (void) physicalId;
+        return model::AdapterStatus::kNotSupported;
+    }
+
     /// Register the state-change callback. The bridge calls this before Start().
     virtual void SetStateChangedCallback(StateChangedCallback callback) = 0;
 };

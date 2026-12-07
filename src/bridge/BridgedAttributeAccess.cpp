@@ -32,6 +32,9 @@ namespace dxh::bridge {
 constexpr uint16_t kOnOffClusterRevision                  = 4;
 constexpr uint16_t kTemperatureMeasurementClusterRevision = 1;
 constexpr uint32_t kTemperatureMeasurementFeatureMap      = 0;
+constexpr uint16_t kWindowCoveringClusterRevision         = 8;
+// WindowCovering Feature::kLift | Feature::kPositionAwareLift.
+constexpr uint32_t kWindowCoveringFeatureMap = 0x5;
 
 OnOffWriteHandler gOnOffWriteHandler = nullptr;
 
@@ -96,6 +99,100 @@ Status ReadTemperatureAttribute(BridgedTemperatureSensor & device, AttributeId a
     }
 }
 
+Status ReadWindowCoveringAttribute(BridgedWindowCovering & device, AttributeId attributeId, uint8_t * buffer,
+                                   uint16_t maxReadLength)
+{
+    using namespace WindowCovering::Attributes;
+
+    switch (attributeId)
+    {
+    case Type::Id:
+        VerifyOrReturnValue(maxReadLength == sizeof(uint8_t), Status::Failure);
+        *buffer = device.GetType();
+        return Status::Success;
+    case ConfigStatus::Id:
+        VerifyOrReturnValue(maxReadLength == sizeof(uint8_t), Status::Failure);
+        *buffer = device.GetConfigStatus();
+        return Status::Success;
+    case OperationalStatus::Id:
+        VerifyOrReturnValue(maxReadLength == sizeof(uint8_t), Status::Failure);
+        *buffer = device.GetOperationalStatus();
+        return Status::Success;
+    case TargetPositionLiftPercent100ths::Id: {
+        VerifyOrReturnValue(maxReadLength == sizeof(uint16_t), Status::Failure);
+        const uint16_t value = device.GetTargetPositionLiftPercent100ths();
+        std::memcpy(buffer, &value, sizeof(value));
+        return Status::Success;
+    }
+    case EndProductType::Id:
+        VerifyOrReturnValue(maxReadLength == sizeof(uint8_t), Status::Failure);
+        *buffer = device.GetEndProductType();
+        return Status::Success;
+    case CurrentPositionLiftPercent100ths::Id: {
+        VerifyOrReturnValue(maxReadLength == sizeof(uint16_t), Status::Failure);
+        const uint16_t value = device.GetCurrentPositionLiftPercent100ths();
+        std::memcpy(buffer, &value, sizeof(value));
+        return Status::Success;
+    }
+    case Mode::Id:
+        VerifyOrReturnValue(maxReadLength == sizeof(uint8_t), Status::Failure);
+        *buffer = device.GetMode();
+        return Status::Success;
+    case FeatureMap::Id: {
+        VerifyOrReturnValue(maxReadLength == sizeof(uint32_t), Status::Failure);
+        const uint32_t value = kWindowCoveringFeatureMap;
+        std::memcpy(buffer, &value, sizeof(value));
+        return Status::Success;
+    }
+    case ClusterRevision::Id: {
+        VerifyOrReturnValue(maxReadLength == sizeof(uint16_t), Status::Failure);
+        const uint16_t value = kWindowCoveringClusterRevision;
+        std::memcpy(buffer, &value, sizeof(value));
+        return Status::Success;
+    }
+    default:
+        return Status::Failure;
+    }
+}
+
+Status WriteWindowCoveringAttribute(BridgedWindowCovering & device, AttributeId attributeId, uint8_t * buffer)
+{
+    using namespace WindowCovering::Attributes;
+
+    switch (attributeId)
+    {
+    case TargetPositionLiftPercent100ths::Id: {
+        uint16_t value = 0;
+        std::memcpy(&value, buffer, sizeof(value));
+        device.ApplyTargetPositionLiftPercent100ths(value);
+        return Status::Success;
+    }
+    case CurrentPositionLiftPercent100ths::Id: {
+        uint16_t value = 0;
+        std::memcpy(&value, buffer, sizeof(value));
+        device.ApplyCurrentPositionLiftPercent100ths(value);
+        return Status::Success;
+    }
+    case ConfigStatus::Id:
+        device.ApplyConfigStatus(*buffer);
+        return Status::Success;
+    case OperationalStatus::Id:
+        device.ApplyOperationalStatus(*buffer);
+        return Status::Success;
+    case Type::Id:
+        device.ApplyType(*buffer);
+        return Status::Success;
+    case EndProductType::Id:
+        device.ApplyEndProductType(*buffer);
+        return Status::Success;
+    case Mode::Id:
+        device.ApplyMode(*buffer);
+        return Status::Success;
+    default:
+        return Status::Failure;
+    }
+}
+
 void SetOnOffWriteHandler(OnOffWriteHandler handler)
 {
     gOnOffWriteHandler = handler;
@@ -128,6 +225,12 @@ Protocols::InteractionModel::Status emberAfExternalAttributeReadCallback(Endpoin
                                                      attributeMetadata->attributeId, buffer, maxReadLength);
     }
 
+    if (clusterId == WindowCovering::Id && device->GetKind() == dxh::model::DeviceKind::kWindowCovering)
+    {
+        return dxh::bridge::ReadWindowCoveringAttribute(*static_cast<dxh::bridge::BridgedWindowCovering *>(device),
+                                                        attributeMetadata->attributeId, buffer, maxReadLength);
+    }
+
     return Status::Failure;
 }
 
@@ -139,6 +242,12 @@ Protocols::InteractionModel::Status emberAfExternalAttributeWriteCallback(Endpoi
 
     auto * device = dxh::bridge::BridgeEndpointManager::Instance().FindByEndpoint(endpoint);
     VerifyOrReturnValue(device != nullptr, Status::Failure);
+
+    if (clusterId == WindowCovering::Id && device->GetKind() == dxh::model::DeviceKind::kWindowCovering)
+    {
+        return dxh::bridge::WriteWindowCoveringAttribute(*static_cast<dxh::bridge::BridgedWindowCovering *>(device),
+                                                         attributeMetadata->attributeId, buffer);
+    }
 
     if (clusterId != OnOff::Id || device->GetKind() != dxh::model::DeviceKind::kOnOffLight)
     {

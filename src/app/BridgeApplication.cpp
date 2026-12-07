@@ -63,6 +63,8 @@ void BridgeApplication::Init()
 
     bridge::BridgeEndpointManager::Instance().Initialize();
     bridge::SetOnOffWriteHandler(&BridgeApplication::HandleMatterOnOffWrite);
+    bridge::BridgedWindowCovering::SetCommandHandlers(&BridgeApplication::HandleMatterWindowCoveringMovement,
+                                                      &BridgeApplication::HandleMatterWindowCoveringStop);
 
     mAdapter = std::make_unique<adapters::MockDeviceAdapter>();
     mAdapter->SetStateChangedCallback(
@@ -86,6 +88,7 @@ void BridgeApplication::Shutdown()
 
     StopConsoleThread();
     bridge::SetOnOffWriteHandler(nullptr);
+    bridge::BridgedWindowCovering::SetCommandHandlers(nullptr, nullptr);
 
     if (mAdapter != nullptr)
     {
@@ -124,8 +127,8 @@ void BridgeApplication::AddDiscoveredDevices()
         if (descriptor.kind == model::DeviceKind::kTemperatureSensor)
         {
             auto & sensor = static_cast<bridge::BridgedTemperatureSensor &>(*device);
-            LogErrorOnFailure(TemperatureMeasurement::SetMeasuredValueRange(
-                sensor.GetEndpointId(), sensor.GetMinMeasuredValue(), sensor.GetMaxMeasuredValue()));
+            LogErrorOnFailure(TemperatureMeasurement::SetMeasuredValueRange(sensor.GetEndpointId(), sensor.GetMinMeasuredValue(),
+                                                                            sensor.GetMaxMeasuredValue()));
             LogErrorOnFailure(TemperatureMeasurement::SetMeasuredValue(sensor.GetEndpointId(), sensor.GetMeasuredValue()));
         }
 
@@ -148,6 +151,13 @@ std::unique_ptr<bridge::BridgedDevice> BridgeApplication::CreateDevice(const mod
             // SetMeasuredValue() also triggers the attribute change report.
             LogErrorOnFailure(TemperatureMeasurement::SetMeasuredValue(sensor.GetEndpointId(), sensor.GetMeasuredValue()));
         });
+        return device;
+    }
+
+    if (descriptor.kind == model::DeviceKind::kWindowCovering)
+    {
+        auto device = std::make_unique<bridge::BridgedWindowCovering>(descriptor, uniqueId);
+        device->SetChangedCallback([](bridge::BridgedWindowCovering & windowCovering) { windowCovering.PublishState(); });
         return device;
     }
 
@@ -196,6 +206,10 @@ void BridgeApplication::ApplyAdapterUpdate(intptr_t context)
     case model::DeviceKind::kTemperatureSensor:
         static_cast<bridge::BridgedTemperatureSensor *>(device)->ApplyMeasuredValue(descriptor->state.measuredValue);
         break;
+    case model::DeviceKind::kWindowCovering:
+        static_cast<bridge::BridgedWindowCovering *>(device)->ApplyPosition(
+            descriptor->state.liftPercent100ths, descriptor->state.targetLiftPercent100ths, descriptor->state.windowCoveringMotion);
+        break;
     }
 
     Platform::Delete(descriptor);
@@ -213,6 +227,43 @@ Status BridgeApplication::HandleMatterOnOffWrite(bridge::BridgedOnOffDevice & de
     if (result != model::AdapterStatus::kOk)
     {
         ChipLogError(AppServer, "Adapter rejected OnOff=%d for \"%s\" (status %u)", on ? 1 : 0, device.GetPhysicalId().c_str(),
+                     static_cast<unsigned>(result));
+        return Status::Failure;
+    }
+    return Status::Success;
+}
+
+Status BridgeApplication::HandleMatterWindowCoveringMovement(bridge::BridgedWindowCovering & device)
+{
+    auto & app = BridgeApplication::Instance();
+    if (app.mAdapter == nullptr)
+    {
+        return Status::Failure;
+    }
+
+    const uint16_t target             = device.GetTargetPositionLiftPercent100ths();
+    const model::AdapterStatus result = app.mAdapter->SetWindowCoveringPosition(device.GetPhysicalId(), target);
+    if (result != model::AdapterStatus::kOk)
+    {
+        ChipLogError(AppServer, "Adapter rejected window covering target=%u for \"%s\" (status %u)", target,
+                     device.GetPhysicalId().c_str(), static_cast<unsigned>(result));
+        return Status::Failure;
+    }
+    return Status::Success;
+}
+
+Status BridgeApplication::HandleMatterWindowCoveringStop(bridge::BridgedWindowCovering & device)
+{
+    auto & app = BridgeApplication::Instance();
+    if (app.mAdapter == nullptr)
+    {
+        return Status::Failure;
+    }
+
+    const model::AdapterStatus result = app.mAdapter->StopWindowCovering(device.GetPhysicalId());
+    if (result != model::AdapterStatus::kOk)
+    {
+        ChipLogError(AppServer, "Adapter rejected window covering stop for \"%s\" (status %u)", device.GetPhysicalId().c_str(),
                      static_cast<unsigned>(result));
         return Status::Failure;
     }

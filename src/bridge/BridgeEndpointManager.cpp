@@ -33,6 +33,7 @@ constexpr uint16_t kDeviceVersionDefault = 1;
 // Device type ids from the Matter device library.
 constexpr DeviceTypeId kDeviceTypeBridgedNode       = 0x0013;
 constexpr DeviceTypeId kDeviceTypeOnOffLight        = 0x0100;
+constexpr DeviceTypeId kDeviceTypeWindowCovering    = 0x0202;
 constexpr DeviceTypeId kDeviceTypeTemperatureSensor = 0x0302;
 
 // Current ZCL struct encoding uses a fixed-size array of 254 bytes.
@@ -90,6 +91,35 @@ DECLARE_DYNAMIC_CLUSTER(TemperatureMeasurement::Id, kTemperatureAttributes, ZAP_
 DECLARE_DYNAMIC_ENDPOINT(kTemperatureEndpoint, kTemperatureClusters);
 
 // ---------------------------------------------------------------------------
+// Window covering endpoint
+
+DECLARE_DYNAMIC_ATTRIBUTE_LIST_BEGIN(kWindowCoveringAttributes)
+DECLARE_DYNAMIC_ATTRIBUTE(WindowCovering::Attributes::Type::Id, ENUM8, 1, 0),
+    DECLARE_DYNAMIC_ATTRIBUTE(WindowCovering::Attributes::ConfigStatus::Id, BITMAP8, 1, 0),
+    DECLARE_DYNAMIC_ATTRIBUTE(WindowCovering::Attributes::OperationalStatus::Id, BITMAP8, 1, 0),
+    DECLARE_DYNAMIC_ATTRIBUTE(WindowCovering::Attributes::TargetPositionLiftPercent100ths::Id, INT16U, 2, 0),
+    DECLARE_DYNAMIC_ATTRIBUTE(WindowCovering::Attributes::EndProductType::Id, ENUM8, 1, 0),
+    DECLARE_DYNAMIC_ATTRIBUTE(WindowCovering::Attributes::CurrentPositionLiftPercent100ths::Id, INT16U, 2, 0),
+    DECLARE_DYNAMIC_ATTRIBUTE(WindowCovering::Attributes::Mode::Id, BITMAP8, 1, ZAP_ATTRIBUTE_MASK(WRITABLE)),
+    DECLARE_DYNAMIC_ATTRIBUTE(WindowCovering::Attributes::FeatureMap::Id, BITMAP32, 4, 0), DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
+
+constexpr CommandId kWindowCoveringIncomingCommands[] = {
+    WindowCovering::Commands::UpOrOpen::Id,
+    WindowCovering::Commands::DownOrClose::Id,
+    WindowCovering::Commands::StopMotion::Id,
+    WindowCovering::Commands::GoToLiftPercentage::Id,
+    kInvalidCommandId,
+};
+
+DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(kWindowCoveringClusters)
+DECLARE_DYNAMIC_CLUSTER(WindowCovering::Id, kWindowCoveringAttributes, ZAP_CLUSTER_MASK(SERVER), kWindowCoveringIncomingCommands,
+                        nullptr),
+    DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, kDescriptorAttributes, ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+    DECLARE_DYNAMIC_CLUSTER_LIST_END;
+
+DECLARE_DYNAMIC_ENDPOINT(kWindowCoveringEndpoint, kWindowCoveringClusters);
+
+// ---------------------------------------------------------------------------
 
 const EmberAfDeviceType kOnOffDeviceTypes[] = {
     { kDeviceTypeOnOffLight, kDeviceVersionDefault },
@@ -98,6 +128,11 @@ const EmberAfDeviceType kOnOffDeviceTypes[] = {
 
 const EmberAfDeviceType kTemperatureDeviceTypes[] = {
     { kDeviceTypeTemperatureSensor, kDeviceVersionDefault },
+    { kDeviceTypeBridgedNode, kDeviceVersionDefault },
+};
+
+const EmberAfDeviceType kWindowCoveringDeviceTypes[] = {
+    { kDeviceTypeWindowCovering, kDeviceVersionDefault },
     { kDeviceTypeBridgedNode, kDeviceVersionDefault },
 };
 
@@ -165,6 +200,11 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
         deviceTypes  = Span<const EmberAfDeviceType>(kTemperatureDeviceTypes);
         clusterCount = static_cast<uint8_t>(MATTER_ARRAY_SIZE(kTemperatureClusters));
         break;
+    case model::DeviceKind::kWindowCovering:
+        endpointType = &kWindowCoveringEndpoint;
+        deviceTypes  = Span<const EmberAfDeviceType>(kWindowCoveringDeviceTypes);
+        clusterCount = static_cast<uint8_t>(MATTER_ARRAY_SIZE(kWindowCoveringClusters));
+        break;
     }
 
     VerifyOrReturnValue(endpointType != nullptr, -1);
@@ -204,6 +244,8 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
                                                 {
                                                     .uniqueId = device->GetUniqueId(),
                                                 })));
+
+            device->InitializeMatterClusters();
             return slot;
         }
 
@@ -234,6 +276,7 @@ int BridgeEndpointManager::RemoveDevice(BridgedDevice * device)
             continue;
         }
 
+        device->ShutdownMatterClusters();
         device->Unregister();
         [[maybe_unused]] const EndpointId endpoint = emberAfClearDynamicEndpoint(slot);
         mDevices[slot]                             = nullptr;

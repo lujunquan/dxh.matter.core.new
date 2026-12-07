@@ -9,8 +9,13 @@
 
 #include "BridgedDevice.h"
 
+#include <app-common/zap-generated/ids/Attributes.h>
+#include <app-common/zap-generated/ids/Clusters.h>
 #include <app/clusters/basic-information/CodegenIntegration.h>
+#include <app/clusters/window-covering-server/WindowCoveringCluster.h>
+#include <app/reporting/reporting.h>
 #include <data-model-providers/codegen/CodegenDataModelProvider.h>
+#include <lib/support/BitMask.h>
 #include <lib/support/CHIPMemString.h>
 #include <lib/support/CodeUtils.h>
 #include <lib/support/logging/CHIPLogging.h>
@@ -21,6 +26,7 @@
 #include <utility>
 
 using namespace chip;
+using namespace chip::app::Clusters;
 using chip::Protocols::InteractionModel::Status;
 
 namespace dxh::bridge {
@@ -42,6 +48,28 @@ public:
 };
 
 BridgeConfigurationVersionDelegate gConfigurationVersionDelegate;
+
+constexpr uint16_t kPercent100thsClosed    = 10000;
+constexpr uint8_t kConfigStatusOperational = 0x01;
+
+uint16_t ClampPercent100ths(uint16_t value)
+{
+    return std::min(value, kPercent100thsClosed);
+}
+
+WindowCovering::OperationalState ToOperationalState(model::WindowCoveringMotion motion)
+{
+    switch (motion)
+    {
+    case model::WindowCoveringMotion::kOpening:
+        return WindowCovering::OperationalState::MovingUpOrOpen;
+    case model::WindowCoveringMotion::kClosing:
+        return WindowCovering::OperationalState::MovingDownOrClose;
+    case model::WindowCoveringMotion::kStopped:
+        break;
+    }
+    return WindowCovering::OperationalState::Stall;
+}
 
 } // namespace
 
@@ -109,6 +137,7 @@ void BridgedDevice::SetReachable(bool reachable)
 
     mBridgedDevice.Cluster().SetReachable(reachable);
     ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: %s", mName, reachable ? "ONLINE" : "OFFLINE");
+    OnReachabilityChanged(reachable);
 }
 
 void BridgedDevice::SetName(const char * name)
@@ -186,6 +215,165 @@ void BridgedTemperatureSensor::ApplyMeasuredValue(int16_t measuredValue)
     {
         mChangedCallback(*this);
     }
+}
+
+BridgedWindowCovering::CommandHandler BridgedWindowCovering::sMovementHandler = nullptr;
+BridgedWindowCovering::CommandHandler BridgedWindowCovering::sStopHandler     = nullptr;
+
+BridgedWindowCovering::BridgedWindowCovering(const model::DeviceDescriptor & descriptor, std::string uniqueId) :
+    BridgedDevice(descriptor, std::move(uniqueId)),
+    mCurrentPositionLiftPercent100ths(ClampPercent100ths(descriptor.state.liftPercent100ths)),
+    mTargetPositionLiftPercent100ths(ClampPercent100ths(descriptor.state.targetLiftPercent100ths)),
+    mMotion(descriptor.state.windowCoveringMotion)
+{}
+
+void BridgedWindowCovering::SetCommandHandlers(CommandHandler movement, CommandHandler stop)
+{
+    sMovementHandler = movement;
+    sStopHandler     = stop;
+}
+
+void BridgedWindowCovering::ApplyTargetPositionLiftPercent100ths(uint16_t value)
+{
+    mTargetPositionLiftPercent100ths = ClampPercent100ths(value);
+}
+
+void BridgedWindowCovering::ApplyCurrentPositionLiftPercent100ths(uint16_t value)
+{
+    mCurrentPositionLiftPercent100ths = ClampPercent100ths(value);
+}
+
+void BridgedWindowCovering::ApplyConfigStatus(uint8_t value)
+{
+    mConfigStatus = value;
+}
+
+void BridgedWindowCovering::ApplyOperationalStatus(uint8_t value)
+{
+    mOperationalStatus = value;
+}
+
+void BridgedWindowCovering::ApplyType(uint8_t value)
+{
+    mType = value;
+}
+
+void BridgedWindowCovering::ApplyEndProductType(uint8_t value)
+{
+    mEndProductType = value;
+}
+
+void BridgedWindowCovering::ApplyMode(uint8_t value)
+{
+    mMode = value;
+}
+
+void BridgedWindowCovering::ApplyPosition(uint16_t current, uint16_t target, model::WindowCoveringMotion motion)
+{
+    const uint16_t clampedCurrent = ClampPercent100ths(current);
+    const uint16_t clampedTarget  = ClampPercent100ths(target);
+
+    if (clampedCurrent == mCurrentPositionLiftPercent100ths && clampedTarget == mTargetPositionLiftPercent100ths &&
+        motion == mMotion)
+    {
+        return;
+    }
+
+    mCurrentPositionLiftPercent100ths = clampedCurrent;
+    mTargetPositionLiftPercent100ths  = clampedTarget;
+    mMotion                           = motion;
+
+    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: window covering position=%u target=%u", mName,
+                    mCurrentPositionLiftPercent100ths, mTargetPositionLiftPercent100ths);
+
+    if (mChangedCallback)
+    {
+        mChangedCallback(*this);
+    }
+}
+
+void BridgedWindowCovering::PublishState()
+{
+    const EndpointId endpoint = GetEndpointId();
+    VerifyOrReturn(endpoint != kInvalidEndpointId);
+
+    WindowCovering::OperationalStateSet(endpoint, WindowCovering::OperationalStatus::kLift, ToOperationalState(mMotion));
+    MatterReportingAttributeChangeCallback(endpoint, WindowCovering::Id,
+                                           WindowCovering::Attributes::CurrentPositionLiftPercent100ths::Id);
+}
+
+void BridgedWindowCovering::InitializeMatterClusters()
+{
+    const EndpointId endpoint = GetEndpointId();
+    VerifyOrReturn(endpoint != kInvalidEndpointId);
+
+    SetEndpoint(endpoint);
+    WindowCovering::SetDefaultDelegate(endpoint, this);
+
+    WindowCovering::TypeSet(endpoint, static_cast<WindowCovering::Type>(mType));
+    WindowCovering::EndProductTypeSet(endpoint, static_cast<WindowCovering::EndProductType>(mEndProductType));
+    WindowCovering::OperationalStateSet(endpoint, WindowCovering::OperationalStatus::kLift, ToOperationalState(mMotion));
+    WindowCovering::ConfigStatusUpdateFeatures(endpoint);
+
+    chip::BitMask<WindowCovering::ConfigStatus> configStatus(mConfigStatus);
+    configStatus.Set(WindowCovering::ConfigStatus::kOperational, IsReachable());
+    WindowCovering::ConfigStatusSet(endpoint, configStatus);
+
+    ChipLogProgress(DeviceLayer, "WindowCovering[%s]: endpoint %u initialized (type=%u endProductType=%u)", mName, endpoint, mType,
+                    mEndProductType);
+}
+
+void BridgedWindowCovering::ShutdownMatterClusters()
+{
+    const EndpointId endpoint = GetEndpointId();
+    if (endpoint != kInvalidEndpointId)
+    {
+        WindowCovering::SetDefaultDelegate(endpoint, nullptr);
+    }
+}
+
+void BridgedWindowCovering::OnReachabilityChanged(bool reachable)
+{
+    const bool wasOperational = (mConfigStatus & kConfigStatusOperational) != 0;
+    if (wasOperational == reachable)
+    {
+        return;
+    }
+
+    if (reachable)
+    {
+        mConfigStatus |= kConfigStatusOperational;
+    }
+    else
+    {
+        mConfigStatus &= static_cast<uint8_t>(~kConfigStatusOperational);
+    }
+
+    const EndpointId endpoint = GetEndpointId();
+    if (endpoint != kInvalidEndpointId)
+    {
+        MatterReportingAttributeChangeCallback(endpoint, WindowCovering::Id, WindowCovering::Attributes::ConfigStatus::Id);
+    }
+}
+
+CHIP_ERROR BridgedWindowCovering::HandleMovement(WindowCovering::WindowCoveringType type)
+{
+    VerifyOrReturnError(type == WindowCovering::WindowCoveringType::Lift, CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE);
+
+    const CommandHandler handler = sMovementHandler;
+    VerifyOrReturnError(handler != nullptr, CHIP_ERROR_INCORRECT_STATE);
+
+    const Status status = handler(*this);
+    return status == Status::Success ? CHIP_NO_ERROR : CHIP_ERROR_INTERNAL;
+}
+
+CHIP_ERROR BridgedWindowCovering::HandleStopMotion()
+{
+    const CommandHandler handler = sStopHandler;
+    VerifyOrReturnError(handler != nullptr, CHIP_ERROR_INCORRECT_STATE);
+
+    const Status status = handler(*this);
+    return status == Status::Success ? CHIP_NO_ERROR : CHIP_ERROR_INTERNAL;
 }
 
 } // namespace dxh::bridge

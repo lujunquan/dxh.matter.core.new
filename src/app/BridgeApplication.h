@@ -46,6 +46,8 @@ private:
     static void ApplyAdapterUpdate(intptr_t context);
 
     static chip::Protocols::InteractionModel::Status HandleMatterOnOffWrite(bridge::BridgedOnOffDevice & device, bool on);
+    static chip::Protocols::InteractionModel::Status HandleMatterWindowCoveringMovement(bridge::BridgedWindowCovering & device);
+    static chip::Protocols::InteractionModel::Status HandleMatterWindowCoveringStop(bridge::BridgedWindowCovering & device);
 
     void StartConsoleThread();
     void StopConsoleThread();

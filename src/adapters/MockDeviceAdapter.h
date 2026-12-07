@@ -29,6 +29,8 @@ public:
 
     std::vector<model::DeviceDescriptor> Discover() override;
     model::AdapterStatus SetOnOff(const std::string & physicalId, bool on) override;
+    model::AdapterStatus SetWindowCoveringPosition(const std::string & physicalId, uint16_t percent100ths) override;
+    model::AdapterStatus StopWindowCovering(const std::string & physicalId) override;
     void SetStateChangedCallback(StateChangedCallback callback) override { mCallback = std::move(callback); }
 
     // Simulation hooks. They model events that a real adapter will receive

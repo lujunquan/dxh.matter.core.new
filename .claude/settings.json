@@ -5,7 +5,9 @@
       "Bash(git add *)",
       "Bash(grep -rn \"3\\\\.\\\\.18\\\\|（16）\\\\|// 16\\\\b\\\\|mDevices\\\\[16\\\\]\\\\|mDataVersions\\\\[16\\\\]\\\\|= 16$\\\\|COUNT 16\" README.md docs/ src/ config/ zap/)",
       "Bash(ninja -C out/debug -t targets all)",
-      "Bash(grep -n \"Status Set\\(EndpointId endpoint, bool value\\)$\\\\|Status Set\\(EndpointId endpoint, bool value, MarkAttributeDirty\" -A 12 third_party/connectedhomeip/zzz_generated/app-common/app-common/zap-generated/attributes/Accessors.cpp)"
+      "Bash(grep -n \"Status Set\\(EndpointId endpoint, bool value\\)$\\\\|Status Set\\(EndpointId endpoint, bool value, MarkAttributeDirty\" -A 12 third_party/connectedhomeip/zzz_generated/app-common/app-common/zap-generated/attributes/Accessors.cpp)",
+      "Bash(ls /Users/duwi/Downloads/zap-mac-x64/*/Contents/Resources 2>/dev/null | head -30; find /Users/duwi/Downloads/zap-mac-x64 -name '*.js' 2>/dev/null | head)",
+      "Read(//Users/duwi/Downloads/zap-mac-x64/**)"
     ]
   }
 }

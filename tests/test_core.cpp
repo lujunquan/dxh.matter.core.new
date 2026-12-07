@@ -74,7 +74,7 @@ void TestMockAdapterDiscovery()
     adapter.SetStateChangedCallback(nullptr);
 
     const auto devices = adapter.Discover();
-    CHECK(devices.size() == 3);
+    CHECK(devices.size() == 4);
 
     const auto * lamp = FindDevice(devices, "duwi-lamp-001");
     CHECK(lamp != nullptr);
@@ -92,6 +92,16 @@ void TestMockAdapterDiscovery()
         CHECK(sensor->state.minMeasuredValue < sensor->state.maxMeasuredValue);
         CHECK(sensor->state.measuredValue >= sensor->state.minMeasuredValue);
         CHECK(sensor->state.measuredValue <= sensor->state.maxMeasuredValue);
+    }
+
+    const auto * curtain = FindDevice(devices, "duwi-curtain-001");
+    CHECK(curtain != nullptr);
+    if (curtain != nullptr)
+    {
+        CHECK(curtain->kind == dxh::model::DeviceKind::kWindowCovering);
+        CHECK(curtain->state.liftPercent100ths == 0);
+        CHECK(curtain->state.targetLiftPercent100ths == 0);
+        CHECK(curtain->state.windowCoveringMotion == dxh::model::WindowCoveringMotion::kStopped);
     }
 }
 
@@ -112,6 +122,7 @@ void TestMockAdapterCommands()
 
     CHECK(adapter.SetOnOff("does-not-exist", true) == dxh::model::AdapterStatus::kNotFound);
     CHECK(adapter.SetOnOff("duwi-sensor-001", true) == dxh::model::AdapterStatus::kNotSupported);
+    CHECK(adapter.SetOnOff("duwi-curtain-001", true) == dxh::model::AdapterStatus::kNotSupported);
 
     adapter.SimulateFirstTemperatureSensorReachability(false);
     CHECK(adapter.SetOnOff("duwi-lamp-001", false) == dxh::model::AdapterStatus::kOk);
@@ -130,6 +141,20 @@ void TestMockAdapterCommands()
     {
         CHECK(!sensor->state.reachable);
     }
+
+    CHECK(adapter.SetWindowCoveringPosition("duwi-curtain-001", 4000) == dxh::model::AdapterStatus::kOk);
+    CHECK(adapter.SetWindowCoveringPosition("duwi-lamp-001", 0) == dxh::model::AdapterStatus::kNotSupported);
+
+    const auto moved          = adapter.Discover();
+    const auto * curtainMoved = FindDevice(moved, "duwi-curtain-001");
+    CHECK(curtainMoved != nullptr);
+    if (curtainMoved != nullptr)
+    {
+        CHECK(curtainMoved->state.liftPercent100ths == 4000);
+        CHECK(curtainMoved->state.targetLiftPercent100ths == 4000);
+    }
+
+    CHECK(adapter.StopWindowCovering("duwi-curtain-001") == dxh::model::AdapterStatus::kOk);
 }
 
 void TestMockAdapterSimulation()
