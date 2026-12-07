@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <variant>
 
 using namespace chip;
 using namespace chip::app::Clusters;
@@ -74,8 +75,8 @@ WindowCovering::OperationalState ToOperationalState(model::WindowCoveringMotion 
 } // namespace
 
 BridgedDevice::BridgedDevice(const model::DeviceDescriptor & descriptor, std::string uniqueId) :
-    mPhysicalId(descriptor.physicalId), mLocation(descriptor.location), mKind(descriptor.kind),
-    mInitialReachable(descriptor.state.reachable)
+    mPhysicalId(descriptor.physicalId), mLocation(descriptor.location), mKind(model::KindOf(descriptor.state)),
+    mInitialReachable(descriptor.reachable)
 {
     Platform::CopyString(mName, descriptor.name.c_str());
     if (uniqueId.size() > kUniqueIdSize)
@@ -177,7 +178,7 @@ void BridgedDevice::IncreaseConfigurationVersion()
 }
 
 BridgedOnOffDevice::BridgedOnOffDevice(const model::DeviceDescriptor & descriptor, std::string uniqueId) :
-    BridgedDevice(descriptor, std::move(uniqueId)), mOn(descriptor.state.onOff)
+    BridgedDevice(descriptor, std::move(uniqueId)), mOn(std::get<model::OnOffLightState>(descriptor.state).onOff)
 {}
 
 void BridgedOnOffDevice::ApplyOnOff(bool on)
@@ -196,10 +197,13 @@ void BridgedOnOffDevice::ApplyOnOff(bool on)
 }
 
 BridgedTemperatureSensor::BridgedTemperatureSensor(const model::DeviceDescriptor & descriptor, std::string uniqueId) :
-    BridgedDevice(descriptor, std::move(uniqueId)), mMinMeasuredValue(descriptor.state.minMeasuredValue),
-    mMaxMeasuredValue(descriptor.state.maxMeasuredValue),
-    mMeasuredValue(std::clamp(descriptor.state.measuredValue, descriptor.state.minMeasuredValue, descriptor.state.maxMeasuredValue))
-{}
+    BridgedDevice(descriptor, std::move(uniqueId))
+{
+    const auto & state = std::get<model::TemperatureSensorState>(descriptor.state);
+    mMinMeasuredValue  = state.minMeasuredValue;
+    mMaxMeasuredValue  = state.maxMeasuredValue;
+    mMeasuredValue     = std::clamp(state.measuredValue, state.minMeasuredValue, state.maxMeasuredValue);
+}
 
 void BridgedTemperatureSensor::ApplyMeasuredValue(int16_t measuredValue)
 {
@@ -221,11 +225,13 @@ BridgedWindowCovering::CommandHandler BridgedWindowCovering::sMovementHandler = 
 BridgedWindowCovering::CommandHandler BridgedWindowCovering::sStopHandler     = nullptr;
 
 BridgedWindowCovering::BridgedWindowCovering(const model::DeviceDescriptor & descriptor, std::string uniqueId) :
-    BridgedDevice(descriptor, std::move(uniqueId)),
-    mCurrentPositionLiftPercent100ths(ClampPercent100ths(descriptor.state.liftPercent100ths)),
-    mTargetPositionLiftPercent100ths(ClampPercent100ths(descriptor.state.targetLiftPercent100ths)),
-    mMotion(descriptor.state.windowCoveringMotion)
-{}
+    BridgedDevice(descriptor, std::move(uniqueId))
+{
+    const auto & state                = std::get<model::WindowCoveringState>(descriptor.state);
+    mCurrentPositionLiftPercent100ths = ClampPercent100ths(state.liftPercent100ths);
+    mTargetPositionLiftPercent100ths  = ClampPercent100ths(state.targetLiftPercent100ths);
+    mMotion                           = state.motion;
+}
 
 void BridgedWindowCovering::SetCommandHandlers(CommandHandler movement, CommandHandler stop)
 {

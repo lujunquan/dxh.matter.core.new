@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "adapters/MockDeviceAdapter.h"
@@ -29,6 +30,12 @@ void Check(bool condition, const char * expression, const char * file, int line)
 }
 
 #define CHECK(expr) Check((expr), #expr, __FILE__, __LINE__)
+
+template <typename State>
+const State & StateOf(const dxh::model::DeviceDescriptor & device)
+{
+    return std::get<State>(device.state);
+}
 
 bool IsUpperHex(const std::string & value)
 {
@@ -80,28 +87,30 @@ void TestMockAdapterDiscovery()
     CHECK(lamp != nullptr);
     if (lamp != nullptr)
     {
-        CHECK(lamp->kind == dxh::model::DeviceKind::kOnOffLight);
-        CHECK(lamp->state.reachable);
+        CHECK(dxh::model::KindOf(lamp->state) == dxh::model::DeviceKind::kOnOffLight);
+        CHECK(lamp->reachable);
     }
 
     const auto * sensor = FindDevice(devices, "duwi-sensor-001");
     CHECK(sensor != nullptr);
     if (sensor != nullptr)
     {
-        CHECK(sensor->kind == dxh::model::DeviceKind::kTemperatureSensor);
-        CHECK(sensor->state.minMeasuredValue < sensor->state.maxMeasuredValue);
-        CHECK(sensor->state.measuredValue >= sensor->state.minMeasuredValue);
-        CHECK(sensor->state.measuredValue <= sensor->state.maxMeasuredValue);
+        CHECK(dxh::model::KindOf(sensor->state) == dxh::model::DeviceKind::kTemperatureSensor);
+        const auto & sensorState = StateOf<dxh::model::TemperatureSensorState>(*sensor);
+        CHECK(sensorState.minMeasuredValue < sensorState.maxMeasuredValue);
+        CHECK(sensorState.measuredValue >= sensorState.minMeasuredValue);
+        CHECK(sensorState.measuredValue <= sensorState.maxMeasuredValue);
     }
 
     const auto * curtain = FindDevice(devices, "duwi-curtain-001");
     CHECK(curtain != nullptr);
     if (curtain != nullptr)
     {
-        CHECK(curtain->kind == dxh::model::DeviceKind::kWindowCovering);
-        CHECK(curtain->state.liftPercent100ths == 0);
-        CHECK(curtain->state.targetLiftPercent100ths == 0);
-        CHECK(curtain->state.windowCoveringMotion == dxh::model::WindowCoveringMotion::kStopped);
+        CHECK(dxh::model::KindOf(curtain->state) == dxh::model::DeviceKind::kWindowCovering);
+        const auto & curtainState = StateOf<dxh::model::WindowCoveringState>(*curtain);
+        CHECK(curtainState.liftPercent100ths == 0);
+        CHECK(curtainState.targetLiftPercent100ths == 0);
+        CHECK(curtainState.motion == dxh::model::WindowCoveringMotion::kStopped);
     }
 }
 
@@ -118,7 +127,7 @@ void TestMockAdapterCommands()
     CHECK(adapter.SetOnOff("duwi-lamp-001", true) == dxh::model::AdapterStatus::kOk);
     CHECK(notifications == 1);
     CHECK(lastNotification.physicalId == "duwi-lamp-001");
-    CHECK(lastNotification.state.onOff);
+    CHECK(StateOf<dxh::model::OnOffLightState>(lastNotification).onOff);
 
     CHECK(adapter.SetOnOff("does-not-exist", true) == dxh::model::AdapterStatus::kNotFound);
     CHECK(adapter.SetOnOff("duwi-sensor-001", true) == dxh::model::AdapterStatus::kNotSupported);
@@ -132,14 +141,14 @@ void TestMockAdapterCommands()
     CHECK(lamp != nullptr);
     if (lamp != nullptr)
     {
-        CHECK(!lamp->state.onOff);
+        CHECK(!StateOf<dxh::model::OnOffLightState>(*lamp).onOff);
     }
 
     const auto * sensor = FindDevice(devices, "duwi-sensor-001");
     CHECK(sensor != nullptr);
     if (sensor != nullptr)
     {
-        CHECK(!sensor->state.reachable);
+        CHECK(!sensor->reachable);
     }
 
     CHECK(adapter.SetWindowCoveringPosition("duwi-curtain-001", 4000) == dxh::model::AdapterStatus::kOk);
@@ -150,8 +159,9 @@ void TestMockAdapterCommands()
     CHECK(curtainMoved != nullptr);
     if (curtainMoved != nullptr)
     {
-        CHECK(curtainMoved->state.liftPercent100ths == 4000);
-        CHECK(curtainMoved->state.targetLiftPercent100ths == 4000);
+        const auto & movedState = StateOf<dxh::model::WindowCoveringState>(*curtainMoved);
+        CHECK(movedState.liftPercent100ths == 4000);
+        CHECK(movedState.targetLiftPercent100ths == 4000);
     }
 
     CHECK(adapter.StopWindowCovering("duwi-curtain-001") == dxh::model::AdapterStatus::kOk);
@@ -176,9 +186,11 @@ void TestMockAdapterSimulation()
 
     if (sensorBefore != nullptr && sensorAfter != nullptr)
     {
-        CHECK(sensorAfter->state.measuredValue != sensorBefore->state.measuredValue);
-        CHECK(sensorAfter->state.measuredValue <= sensorAfter->state.maxMeasuredValue);
-        CHECK(sensorAfter->state.measuredValue >= sensorAfter->state.minMeasuredValue);
+        const auto & beforeState = StateOf<dxh::model::TemperatureSensorState>(*sensorBefore);
+        const auto & afterState  = StateOf<dxh::model::TemperatureSensorState>(*sensorAfter);
+        CHECK(afterState.measuredValue != beforeState.measuredValue);
+        CHECK(afterState.measuredValue <= afterState.maxMeasuredValue);
+        CHECK(afterState.measuredValue >= afterState.minMeasuredValue);
     }
 }
 

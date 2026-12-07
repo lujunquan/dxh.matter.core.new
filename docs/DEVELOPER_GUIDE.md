@@ -180,10 +180,16 @@ SDK 无关的领域模型，所有跨层数据都用这里的类型。
 
 | 类型 | 说明 |
 |---|---|
-| `DeviceKind` | `kOnOffLight` / `kTemperatureSensor`；`DeviceKindName()` 返回日志用字符串 |
+| `DeviceKind` | `kOnOffLight` / `kTemperatureSensor` / `kWindowCovering`；`DeviceKindName()` 返回日志用字符串 |
 | `AdapterStatus` | `kOk / kNotSupported / kInvalidArgument / kNotFound / kTransportError` |
-| `DeviceState` | `reachable`、`onOff`、`measuredValue / min / max`（**0.01 °C**，与 Matter 一致） |
-| `DeviceDescriptor` | `physicalId`、`name`、`location`、`kind`、`state` |
+| `DeviceState` | `std::variant<OnOffLightState, TemperatureSensorState, WindowCoveringState>`；用 `KindOf(state)` 取设备类型 |
+| `OnOffLightState` | `onOff` |
+| `TemperatureSensorState` | `measuredValue / minMeasuredValue / maxMeasuredValue`（**0.01 °C**，与 Matter 一致） |
+| `WindowCoveringState` | `liftPercent100ths / targetLiftPercent100ths / motion`（Percent100ths，0 全开、10000 全关） |
+| `DeviceDescriptor` | `physicalId`、`name`、`location`、`reachable`、`state` |
+
+`DeviceState` 是带标签的 variant：variant 当前持有的类型就是设备类型，
+`DeviceDescriptor` 不再单独保存 `kind`，因此状态字段和类型不可能对不上。
 
 约束：
 
@@ -489,8 +495,9 @@ private:
 以新增 “Dimmable Light” 为例：
 
 1. **模型**：[DeviceTypes.h](../src/model/DeviceTypes.h)
-   增加 `DeviceKind::kDimmableLight`，更新 `DeviceKindName()`，按需扩展
-   `DeviceState`（如 `currentLevel`）。
+   增加 `DeviceKind::kDimmableLight`，更新 `DeviceKindName()`，新增
+   `DimmableLightState`（其中 `static constexpr DeviceKind kKind`），并加入
+   `DeviceState` 的 `std::variant` 列表。
 2. **动态端点声明**：[BridgeEndpointManager.cpp](../src/bridge/BridgeEndpointManager.cpp)
    增加属性表、cluster 表、`DECLARE_DYNAMIC_ENDPOINT`，并在 `AddDevice()` 的
    `switch` 里映射 device type 列表。

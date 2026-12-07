@@ -65,8 +65,9 @@ UniqueID 由 `MakeStableUniqueId(adapterName, physicalId)` 生成（32 位大写
 
 | `DeviceKind` | Matter device type | 动态 endpoint cluster | 状态映射 |
 |---|---|---|---|
-| `kOnOffLight` | `0x0100` On/Off Light | OnOff + Descriptor | `DeviceState::onOff` ↔ OnOff |
-| `kTemperatureSensor` | `0x0302` Temperature Sensor | TemperatureMeasurement + Descriptor | `measuredValue`（0.01 °C） |
+| `kOnOffLight` | `0x0100` On/Off Light | OnOff + Descriptor | `OnOffLightState::onOff` ↔ OnOff |
+| `kTemperatureSensor` | `0x0302` Temperature Sensor | TemperatureMeasurement + Descriptor | `TemperatureSensorState::measuredValue`（0.01 °C） |
+| `kWindowCovering` | `0x0202` Window Covering | WindowCovering + Descriptor | `WindowCoveringState::liftPercent100ths / targetLiftPercent100ths / motion` |
 
 新增设备类型的步骤：
 
@@ -123,7 +124,7 @@ AddDiscoveredDevices();
 当前 `AddDiscoveredDevices()` 只在启动时调用一次。真实适配器若支持设备后加入，
 需要增加：
 
-1. `IDeviceAdapter` 增加设备上线/离线事件（或复用 `DeviceDescriptor.state.reachable`）。
+1. `IDeviceAdapter` 增加设备上线/离线事件（或复用 `DeviceDescriptor.reachable`）。
 2. `BridgeApplication` 收到未知 `physicalId` 时动态 `CreateDevice + AddDevice`。
 3. 断电/移除设备时调用 `RemoveDevice`。
 4. 订阅维护：BDBI `reachable` 上报即可，无需重建 endpoint。

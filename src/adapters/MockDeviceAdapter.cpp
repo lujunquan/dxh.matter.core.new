@@ -6,6 +6,7 @@
 #include "MockDeviceAdapter.h"
 
 #include <algorithm>
+#include <variant>
 
 namespace dxh::adapters {
 
@@ -20,12 +21,14 @@ constexpr uint16_t kWindowCoveringClosed = 10000;
 model::DeviceDescriptor MakeOnOffLight(const char * physicalId, const char * name, const char * location, bool on)
 {
     model::DeviceDescriptor descriptor;
-    descriptor.physicalId      = physicalId;
-    descriptor.name            = name;
-    descriptor.location        = location;
-    descriptor.kind            = model::DeviceKind::kOnOffLight;
-    descriptor.state.reachable = true;
-    descriptor.state.onOff     = on;
+    descriptor.physicalId = physicalId;
+    descriptor.name       = name;
+    descriptor.location   = location;
+    descriptor.reachable  = true;
+
+    model::OnOffLightState state;
+    state.onOff      = on;
+    descriptor.state = state;
     return descriptor;
 }
 
@@ -33,14 +36,16 @@ model::DeviceDescriptor MakeTemperatureSensor(const char * physicalId, const cha
                                               int16_t measuredValue)
 {
     model::DeviceDescriptor descriptor;
-    descriptor.physicalId             = physicalId;
-    descriptor.name                   = name;
-    descriptor.location               = location;
-    descriptor.kind                   = model::DeviceKind::kTemperatureSensor;
-    descriptor.state.reachable        = true;
-    descriptor.state.measuredValue    = measuredValue;
-    descriptor.state.minMeasuredValue = kMinTemperature;
-    descriptor.state.maxMeasuredValue = kMaxTemperature;
+    descriptor.physicalId = physicalId;
+    descriptor.name       = name;
+    descriptor.location   = location;
+    descriptor.reachable  = true;
+
+    model::TemperatureSensorState state;
+    state.measuredValue    = measuredValue;
+    state.minMeasuredValue = kMinTemperature;
+    state.maxMeasuredValue = kMaxTemperature;
+    descriptor.state       = state;
     return descriptor;
 }
 
@@ -48,14 +53,16 @@ model::DeviceDescriptor MakeWindowCovering(const char * physicalId, const char *
                                            uint16_t liftPercent100ths)
 {
     model::DeviceDescriptor descriptor;
-    descriptor.physicalId                    = physicalId;
-    descriptor.name                          = name;
-    descriptor.location                      = location;
-    descriptor.kind                          = model::DeviceKind::kWindowCovering;
-    descriptor.state.reachable               = true;
-    descriptor.state.liftPercent100ths       = liftPercent100ths;
-    descriptor.state.targetLiftPercent100ths = liftPercent100ths;
-    descriptor.state.windowCoveringMotion    = model::WindowCoveringMotion::kStopped;
+    descriptor.physicalId = physicalId;
+    descriptor.name       = name;
+    descriptor.location   = location;
+    descriptor.reachable  = true;
+
+    model::WindowCoveringState state;
+    state.liftPercent100ths       = liftPercent100ths;
+    state.targetLiftPercent100ths = liftPercent100ths;
+    state.motion                  = model::WindowCoveringMotion::kStopped;
+    descriptor.state              = state;
     return descriptor;
 }
 
@@ -81,16 +88,16 @@ model::AdapterStatus MockDeviceAdapter::SetOnOff(const std::string & physicalId,
     {
         return model::AdapterStatus::kNotFound;
     }
-    if (device->kind != model::DeviceKind::kOnOffLight)
+    if (model::KindOf(device->state) != model::DeviceKind::kOnOffLight)
     {
         return model::AdapterStatus::kNotSupported;
     }
-    if (!device->state.reachable)
+    if (!device->reachable)
     {
         return model::AdapterStatus::kTransportError;
     }
 
-    device->state.onOff = on;
+    std::get<model::OnOffLightState>(device->state).onOff = on;
     Notify(*device);
     return model::AdapterStatus::kOk;
 }
@@ -102,28 +109,29 @@ model::AdapterStatus MockDeviceAdapter::SetWindowCoveringPosition(const std::str
     {
         return model::AdapterStatus::kNotFound;
     }
-    if (device->kind != model::DeviceKind::kWindowCovering)
+    if (model::KindOf(device->state) != model::DeviceKind::kWindowCovering)
     {
         return model::AdapterStatus::kNotSupported;
     }
-    if (!device->state.reachable)
+    if (!device->reachable)
     {
         return model::AdapterStatus::kTransportError;
     }
 
-    const uint16_t target                 = std::min<uint16_t>(percent100ths, kWindowCoveringClosed);
-    device->state.targetLiftPercent100ths = target;
+    auto & state                  = std::get<model::WindowCoveringState>(device->state);
+    const uint16_t target         = std::min<uint16_t>(percent100ths, kWindowCoveringClosed);
+    state.targetLiftPercent100ths = target;
 
-    if (target == device->state.liftPercent100ths)
+    if (target == state.liftPercent100ths)
     {
-        device->state.windowCoveringMotion = model::WindowCoveringMotion::kStopped;
+        state.motion = model::WindowCoveringMotion::kStopped;
         return model::AdapterStatus::kOk;
     }
 
     // The mock moves instantly. A real adapter will report intermediate
     // positions and kOpening/kClosing before reaching the target.
-    device->state.liftPercent100ths    = target;
-    device->state.windowCoveringMotion = model::WindowCoveringMotion::kStopped;
+    state.liftPercent100ths = target;
+    state.motion            = model::WindowCoveringMotion::kStopped;
     Notify(*device);
     return model::AdapterStatus::kOk;
 }
@@ -135,20 +143,21 @@ model::AdapterStatus MockDeviceAdapter::StopWindowCovering(const std::string & p
     {
         return model::AdapterStatus::kNotFound;
     }
-    if (device->kind != model::DeviceKind::kWindowCovering)
+    if (model::KindOf(device->state) != model::DeviceKind::kWindowCovering)
     {
         return model::AdapterStatus::kNotSupported;
     }
-    if (!device->state.reachable)
+    if (!device->reachable)
     {
         return model::AdapterStatus::kTransportError;
     }
 
-    const bool changed = device->state.windowCoveringMotion != model::WindowCoveringMotion::kStopped ||
-        device->state.targetLiftPercent100ths != device->state.liftPercent100ths;
+    auto & state = std::get<model::WindowCoveringState>(device->state);
+    const bool changed =
+        state.motion != model::WindowCoveringMotion::kStopped || state.targetLiftPercent100ths != state.liftPercent100ths;
 
-    device->state.targetLiftPercent100ths = device->state.liftPercent100ths;
-    device->state.windowCoveringMotion    = model::WindowCoveringMotion::kStopped;
+    state.targetLiftPercent100ths = state.liftPercent100ths;
+    state.motion                  = model::WindowCoveringMotion::kStopped;
 
     if (changed)
     {
@@ -161,11 +170,12 @@ void MockDeviceAdapter::SimulateToggleAll()
 {
     for (auto & device : mDevices)
     {
-        if (device.kind != model::DeviceKind::kOnOffLight)
+        if (model::KindOf(device.state) != model::DeviceKind::kOnOffLight)
         {
             continue;
         }
-        device.state.onOff = !device.state.onOff;
+        auto & state = std::get<model::OnOffLightState>(device.state);
+        state.onOff  = !state.onOff;
         Notify(device);
     }
 }
@@ -174,13 +184,14 @@ void MockDeviceAdapter::SimulateTemperatureDelta(int16_t delta)
 {
     for (auto & device : mDevices)
     {
-        if (device.kind != model::DeviceKind::kTemperatureSensor)
+        if (model::KindOf(device.state) != model::DeviceKind::kTemperatureSensor)
         {
             continue;
         }
-        const int32_t updated      = static_cast<int32_t>(device.state.measuredValue) + delta;
-        device.state.measuredValue = static_cast<int16_t>(std::clamp(updated, static_cast<int32_t>(device.state.minMeasuredValue),
-                                                                     static_cast<int32_t>(device.state.maxMeasuredValue)));
+        auto & state          = std::get<model::TemperatureSensorState>(device.state);
+        const int32_t updated = static_cast<int32_t>(state.measuredValue) + delta;
+        state.measuredValue   = static_cast<int16_t>(
+            std::clamp(updated, static_cast<int32_t>(state.minMeasuredValue), static_cast<int32_t>(state.maxMeasuredValue)));
         Notify(device);
     }
 }
@@ -189,11 +200,11 @@ void MockDeviceAdapter::SimulateFirstTemperatureSensorReachability(bool reachabl
 {
     for (auto & device : mDevices)
     {
-        if (device.kind != model::DeviceKind::kTemperatureSensor)
+        if (model::KindOf(device.state) != model::DeviceKind::kTemperatureSensor)
         {
             continue;
         }
-        device.state.reachable = reachable;
+        device.reachable = reachable;
         Notify(device);
         return;
     }

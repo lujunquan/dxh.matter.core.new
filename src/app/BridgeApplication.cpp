@@ -22,6 +22,7 @@
 
 #include <cstdio>
 #include <utility>
+#include <variant>
 
 #include "bridge/BridgeEndpointManager.h"
 #include "bridge/BridgedAttributeAccess.h"
@@ -124,7 +125,7 @@ void BridgeApplication::AddDiscoveredDevices()
         // succeeded. Setting them explicitly keeps the code-driven cluster in
         // sync with the adapter snapshot (the external attribute callback is
         // not consulted for code-driven cluster reads).
-        if (descriptor.kind == model::DeviceKind::kTemperatureSensor)
+        if (model::KindOf(descriptor.state) == model::DeviceKind::kTemperatureSensor)
         {
             auto & sensor = static_cast<bridge::BridgedTemperatureSensor &>(*device);
             LogErrorOnFailure(TemperatureMeasurement::SetMeasuredValueRange(sensor.GetEndpointId(), sensor.GetMinMeasuredValue(),
@@ -141,7 +142,7 @@ std::unique_ptr<bridge::BridgedDevice> BridgeApplication::CreateDevice(const mod
 {
     const std::string uniqueId = bridge::MakeStableUniqueId(mAdapter->Name(), descriptor.physicalId);
 
-    if (descriptor.kind == model::DeviceKind::kTemperatureSensor)
+    if (model::KindOf(descriptor.state) == model::DeviceKind::kTemperatureSensor)
     {
         auto device = std::make_unique<bridge::BridgedTemperatureSensor>(descriptor, uniqueId);
         device->SetChangedCallback([](bridge::BridgedTemperatureSensor & sensor) {
@@ -154,7 +155,7 @@ std::unique_ptr<bridge::BridgedDevice> BridgeApplication::CreateDevice(const mod
         return device;
     }
 
-    if (descriptor.kind == model::DeviceKind::kWindowCovering)
+    if (model::KindOf(descriptor.state) == model::DeviceKind::kWindowCovering)
     {
         auto device = std::make_unique<bridge::BridgedWindowCovering>(descriptor, uniqueId);
         device->SetChangedCallback([](bridge::BridgedWindowCovering & windowCovering) { windowCovering.PublishState(); });
@@ -196,20 +197,26 @@ void BridgeApplication::ApplyAdapterUpdate(intptr_t context)
     }
 
     bridge::BridgedDevice * device = it->second;
-    device->SetReachable(descriptor->state.reachable);
+    device->SetReachable(descriptor->reachable);
 
     switch (device->GetKind())
     {
-    case model::DeviceKind::kOnOffLight:
-        static_cast<bridge::BridgedOnOffDevice *>(device)->ApplyOnOff(descriptor->state.onOff);
+    case model::DeviceKind::kOnOffLight: {
+        const auto & state = std::get<model::OnOffLightState>(descriptor->state);
+        static_cast<bridge::BridgedOnOffDevice *>(device)->ApplyOnOff(state.onOff);
         break;
-    case model::DeviceKind::kTemperatureSensor:
-        static_cast<bridge::BridgedTemperatureSensor *>(device)->ApplyMeasuredValue(descriptor->state.measuredValue);
+    }
+    case model::DeviceKind::kTemperatureSensor: {
+        const auto & state = std::get<model::TemperatureSensorState>(descriptor->state);
+        static_cast<bridge::BridgedTemperatureSensor *>(device)->ApplyMeasuredValue(state.measuredValue);
         break;
-    case model::DeviceKind::kWindowCovering:
-        static_cast<bridge::BridgedWindowCovering *>(device)->ApplyPosition(
-            descriptor->state.liftPercent100ths, descriptor->state.targetLiftPercent100ths, descriptor->state.windowCoveringMotion);
+    }
+    case model::DeviceKind::kWindowCovering: {
+        const auto & state = std::get<model::WindowCoveringState>(descriptor->state);
+        static_cast<bridge::BridgedWindowCovering *>(device)->ApplyPosition(state.liftPercent100ths, state.targetLiftPercent100ths,
+                                                                            state.motion);
         break;
+    }
     }
 
     Platform::Delete(descriptor);
