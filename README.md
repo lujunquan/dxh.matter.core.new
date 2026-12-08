@@ -76,7 +76,10 @@ dxh.matter.core.new/
 ├── args.gni                Matter 构建参数（产品配置、动态 endpoint 等）
 ├── BUILD.gn                默认目标
 ├── config/
-│   └── CHIPProjectAppConfig.h   VID/PID、动态 endpoint 数量
+│   ├── CHIPProjectAppConfigCommon.h   公共编译期参数（动态 endpoint 数量）
+│   └── env/
+│       ├── test/CHIPProjectAppConfig.h  测试环境 VID/PID、测试配网开关
+│       └── prod/CHIPProjectAppConfig.h  正式环境 VID/PID、生产配网约束
 ├── zap/
 │   ├── dxh-bridge.zap      数据模型源文件（固定 endpoint 0/1/2）
 │   ├── dxh-bridge.matter   由 ZAP 生成的 IDL，codegen 的输入
@@ -120,14 +123,19 @@ dxh.matter.core.new/
 git submodule update --init --recursive
 ./scripts/setup.sh
 
-# 2) 构建（首次会编译整套 Matter 库，耗时较长）
+# 2) 构建测试环境（首次会编译整套 Matter 库，耗时较长）
 ./scripts/build.sh
+
+# 正式环境构建（输出到 out/prod）
+DXH_ENV=prod ./scripts/build.sh
 
 # 3) 运行（开发默认值：discriminator 1234 / passcode 20202021）
 ./scripts/run.sh
 ```
 
-产物：`out/debug/dxh-matter-bridge`。
+产物：测试环境 `out/debug/dxh-matter-bridge`，正式环境
+`out/prod/dxh-matter-bridge`。环境差异（VID/PID、是否允许测试配网参数）
+由 `config/env/<env>/CHIPProjectAppConfig.h` 决定。
 
 `setup.sh` 会在 SDK 中创建一个未跟踪的软链接
 `third_party/connectedhomeip/examples/dxh-matter-core -> 本工程`。这是 GN

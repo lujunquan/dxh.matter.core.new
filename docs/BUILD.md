@@ -77,15 +77,34 @@ Matter SDK 中部分 codegen 目标（例如 `src/app:required-privileges`）的
 ```bash
 SDK_ROOT="$(cd third_party/connectedhomeip && pwd -P)"
 source "${SDK_ROOT}/scripts/activate.sh"
-gn gen out/debug
+# build.sh 会按 DXH_ENV 传入下面两个参数
+gn gen out/debug --args='chip_device_project_config_include="<env/test/CHIPProjectAppConfig.h>" chip_project_config_include="<env/test/CHIPProjectAppConfig.h>"'
 ninja -C out/debug
 ```
+
+`DXH_ENV` 选择 `config/env/<env>/CHIPProjectAppConfig.h`：
+
+| 环境 | 命令 | 默认输出目录 |
+|---|---|---|
+| 测试（默认） | `./scripts/build.sh` | `out/debug` |
+| 正式 | `DXH_ENV=prod ./scripts/build.sh` | `out/prod` |
+
+测试环境使用 CSA 测试 VID/PID 并允许测试配网参数；正式环境使用 DUWI
+的 VID/PID，且 `CHIP_DEVICE_CONFIG_ENABLE_TEST_SETUP_PARAMS` 强制为 0。
+正式头文件里还有 `#error` 防呆，VID/PID 未填写时构建会直接失败。
+
+> 正式环境还缺生产认证证书链。当前 Linux example 应用链接的是
+> development DAC provider，只为 CSA 测试 VID/PID 提供证书；填入真实
+> VID/PID 后链接会失败，需要接入 factory-data/DAC provider。
 
 常用变体：
 
 ```bash
 # 干净构建
 ./scripts/build.sh --clean
+
+# 正式环境
+DXH_ENV=prod ./scripts/build.sh
 
 # ASan
 DXH_OUT_DIR=out/asan DXH_GN_ARGS='is_asan=true' ./scripts/build.sh
@@ -98,7 +117,8 @@ ninja -C out/debug -v
 ./scripts/build.sh -v
 ```
 
-产物：`out/debug/dxh-matter-bridge`。
+产物：测试环境 `out/debug/dxh-matter-bridge`，正式环境
+`out/prod/dxh-matter-bridge`。
 
 > macOS 上构建的是原生 arm64/x86_64 可执行文件，使用 Darwin 平台层；
 > Linux 上使用 Linux 平台层（BlueZ BLE）。两者命令行参数基本一致。

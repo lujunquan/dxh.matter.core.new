@@ -54,9 +54,9 @@ app ──▶ bridge ──▶ model
    Matter 写命令只转发给适配器（`SetOnOff`），不要直接改 Matter 侧状态；等适配器
    回报状态后再更新属性并上报。
 8. **动态 endpoint 容量两处保持一致。**
-   `config/CHIPProjectAppConfig.h` 的
+   `config/CHIPProjectAppConfigCommon.h` 的
    `CHIP_DEVICE_CONFIG_DYNAMIC_ENDPOINT_COUNT` 与 `zap/BUILD.gn` 的
-   `-DDYNAMIC_ENDPOINT_COUNT=16` 必须同步。
+   `-DDYNAMIC_ENDPOINT_COUNT=255` 必须同步。
 9. **不要手改生成代码。**
    `out/**/zap-generated/`、`zapgen/`、`zzz_generated/` 均由构建生成。
 
@@ -68,18 +68,21 @@ app ──▶ bridge ──▶ model
 |---|---|
 | 初始化 SDK 子模块 + 创建软链接（幂等） | `./scripts/setup.sh` |
 | 移除生成的软链接 | `./scripts/setup.sh --clean` |
-| 构建 | `./scripts/build.sh` |
+| 构建（测试环境） | `./scripts/build.sh` |
+| 构建（正式环境） | `DXH_ENV=prod ./scripts/build.sh` |
 | 干净构建 | `./scripts/build.sh --clean` |
 | ASan 构建 | `DXH_OUT_DIR=out/asan DXH_GN_ARGS='is_asan=true' ./scripts/build.sh` |
 | 宿主单测（不需要 SDK） | `./scripts/test.sh` |
 | 运行（开发默认参数） | `./scripts/run.sh` |
-| 生成 clangd 数据库 | `./scripts/build.sh` 后 `gn gen out/debug --export-compile-commands`（需在 SDK 环境内） |
+| 运行正式环境构建 | `DXH_ENV=prod ./scripts/run.sh` |
+| clangd 数据库 | `./scripts/build.sh` 自动生成 `out/<env>/compile_commands.json` |
 | 格式化 | `./scripts/format.sh`；仅检查：`./scripts/format.sh --check` |
 | 重新生成 `.matter` | 见 [zap/README.md](zap/README.md) |
 
 环境变量：
 
-- `DXH_OUT_DIR`：构建输出目录（默认 `out/debug`）。
+- `DXH_ENV`：`test`（默认）或 `prod`，选择 `config/env/<env>/CHIPProjectAppConfig.h`。
+- `DXH_OUT_DIR`：构建输出目录（`test` 默认 `out/debug`，`prod` 默认 `out/prod`）。
 - `DXH_GN_ARGS`：传给 `gn gen` 的额外参数。
 - `DXH_BINARY` / `DXH_KVS`：`run.sh` 的二进制与 KVS 路径覆盖。
 - `DXH_TEST_OUT_DIR`：单测输出目录（默认 `out/tests`）。
@@ -104,7 +107,9 @@ app ──▶ bridge ──▶ model
 | [src/adapters/IDeviceAdapter.h](src/adapters/IDeviceAdapter.h) | 设备协议稳定接缝（无 SDK 依赖） |
 | [src/adapters/MockDeviceAdapter.cpp](src/adapters/MockDeviceAdapter.cpp) | Mock 设备与 `c/t/u/v` 控制台模拟事件 |
 | [src/model/DeviceTypes.h](src/model/DeviceTypes.h) | `DeviceDescriptor` / `DeviceState` / `DeviceKind` / `AdapterStatus` |
-| [config/CHIPProjectAppConfig.h](config/CHIPProjectAppConfig.h) | VID/PID、动态 endpoint 数量 |
+| [config/CHIPProjectAppConfigCommon.h](config/CHIPProjectAppConfigCommon.h) | 动态 endpoint 数量等公共参数 |
+| [config/env/test/CHIPProjectAppConfig.h](config/env/test/CHIPProjectAppConfig.h) | 测试环境 VID/PID、测试配网开关 |
+| [config/env/prod/CHIPProjectAppConfig.h](config/env/prod/CHIPProjectAppConfig.h) | 正式环境 VID/PID、生产约束 |
 | [zap/dxh-bridge.zap](zap/dxh-bridge.zap) | 数据模型源文件 |
 | [tests/test_core.cpp](tests/test_core.cpp) | SDK 无关核心单测 |
 

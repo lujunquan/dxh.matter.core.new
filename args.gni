@@ -6,9 +6,16 @@ import("//build_overrides/chip.gni")
 import("${chip_root}/config/standalone/args.gni")
 
 # The application configuration header is injected into every translation unit
-# by the CHIP build. Keep it under //config so it is easy to review.
-chip_device_project_config_include = "<CHIPProjectAppConfig.h>"
-chip_project_config_include = "<CHIPProjectAppConfig.h>"
+# by the CHIP build. Shared values live in //config/CHIPProjectAppConfigCommon.h;
+# environment-specific values (VID/PID, test setup params) live under
+# //config/env/<env>/.
+#
+# These defaults select the test environment. scripts/build.sh passes the
+# matching prod paths for DXH_ENV=prod. Keep the two assignments together: GN
+# evaluates default_args before command-line overrides, so a path derived from
+# a DXH_ENV arg here would always pick up the default instead of the override.
+chip_device_project_config_include = "<env/test/CHIPProjectAppConfig.h>"
+chip_project_config_include = "<env/test/CHIPProjectAppConfig.h>"
 chip_system_project_config_include = "<SystemProjectConfig.h>"
 
 chip_project_config_include_dirs = [ "//config" ]

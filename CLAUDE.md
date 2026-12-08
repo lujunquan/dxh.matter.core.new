@@ -17,8 +17,9 @@
 
 ```bash
 ./scripts/setup.sh          # 首次/切换分支后:建 SDK 软链接(幂等)
-./scripts/build.sh          # 构建 out/debug
-./scripts/build.sh --clean  # 先清 out/
+./scripts/build.sh          # 构建测试环境 out/debug
+DXH_ENV=prod ./scripts/build.sh  # 构建正式环境 out/prod
+./scripts/build.sh --clean  # 先清输出目录
 ./scripts/test.sh           # 宿主单测,不需要 SDK 环境
 ./scripts/format.sh         # clang-format / clang-tidy
 ```

@@ -54,7 +54,9 @@ src/
 tests/test_core.cpp               宿主单测（不含 SDK）
 zap/dxh-bridge.zap                数据模型源文件（输入）
 zap/dxh-bridge.matter             ZAP 生成的 IDL（输入，必须提交）
-config/CHIPProjectAppConfig.h     产品配置（VID/PID、动态 endpoint 数量）
+config/CHIPProjectAppConfigCommon.h         公共编译期参数（动态 endpoint 数量）
+config/env/test/CHIPProjectAppConfig.h      测试环境（CSA 测试 VID/PID）
+config/env/prod/CHIPProjectAppConfig.h      正式环境（DUWI VID/PID）
 ```
 
 分层依赖是单向的：
@@ -399,7 +401,7 @@ cluster 都必须先在某个固定 endpoint 上存在。因此：
 
 Endpoint 数量有两个同步点：
 
-- `config/CHIPProjectAppConfig.h` 的 `CHIP_DEVICE_CONFIG_DYNAMIC_ENDPOINT_COUNT`
+- `config/CHIPProjectAppConfigCommon.h` 的 `CHIP_DEVICE_CONFIG_DYNAMIC_ENDPOINT_COUNT`
 - `zap/BUILD.gn` 的 `-DDYNAMIC_ENDPOINT_COUNT=`
 
 改一处必须改另一处。
@@ -438,12 +440,16 @@ Endpoint 数量有两个同步点：
 - 数据模型目标：`//zap:dxh-bridge-data-model`（`chip_data_model`）。
 - 依赖里的数据模型通过 `${chip_root}/examples/dxh-matter-core/zap:...` 引用，
   这是 GN 可见性规则的要求（`setup.sh` 建软链接）。
-- 产品配置：`config/CHIPProjectAppConfig.h`，由 `args.gni` 注入到所有编译单元。
+- 产品配置：`config/env/<env>/CHIPProjectAppConfig.h`，由 `scripts/build.sh`
+  通过 `chip_device_project_config_include` / `chip_project_config_include`
+  注入到所有编译单元；公共参数在 `config/CHIPProjectAppConfigCommon.h`。
+  构建时用 `DXH_ENV=test|prod` 切换。
 - 构建参数：`args.gni`（standalone 配置、tracing、endpoint unique id）。
 - `build.sh`：`setup.sh` → 在 SDK 目录内 source `activate.sh` → `gn gen` →
   `ninja` → macOS 上 `dsymutil` 生成 `.dSYM`（lldb 断点需要）。
-- clangd 用 `out/debug/compile_commands.json`；新增源文件或改 ZAP 后重新
-  `gn gen`（VS Code 里有对应 task）。
+- clangd 用 `out/<env>/compile_commands.json`；`build.sh` 每次 `gn gen` 都会
+  重新生成（`--export-compile-commands`），新增源文件或改 ZAP 后跑一次构建即可。
+  `.clangd` 提供 SDK 配置头的 fallback include 路径。
 
 新增源文件的完整动作：加进 `src/app/BUILD.gn` 的 `sources`；若引入新依赖，
 补 `deps`（优先复用 SDK 已有的库）。
@@ -561,7 +567,7 @@ private:
 2. **placeholder 规则**。动态 endpoint 用到的 cluster 必须出现在 endpoint 2。
 3. **UniqueID 稳定**。`adapterName + physicalId` 一旦发布不可变；改了要递增
    ConfigurationVersion，控制器端可能仍会出现重复设备。
-4. **endpoint 数量双点同步**。`CHIPProjectAppConfig.h` 与 `zap/BUILD.gn`。
+4. **endpoint 数量双点同步**。`CHIPProjectAppConfigCommon.h` 与 `zap/BUILD.gn`。
 5. **写命令不乐观更新**。状态以适配器回调为准。
 6. **设备离线拒绝写**。`BridgedAttributeAccess` 会检查 `IsReachable()`。
 7. **`maxReadLength` 精确匹配**。按属性宽度返回，否则控制器读到 Failure。
@@ -627,8 +633,8 @@ $CT bridgeddevicebasicinformation subscribe reachable 1 4 1 10
 | 设备类型/端点模板 | `BridgeEndpointManager.cpp`、`DeviceTypes.h` |
 | 单个设备的状态/属性语义 | `BridgedDevice.h/.cpp` |
 | 属性读写/上报 | `BridgedAttributeAccess.cpp`、`BridgeApplication::CreateDevice()` |
-| endpoint 数量 | `CHIPProjectAppConfig.h`、`zap/BUILD.gn` |
+| endpoint 数量 | `CHIPProjectAppConfigCommon.h`、`zap/BUILD.gn` |
 | 数据模型/cluster 集合 | `zap/dxh-bridge.zap` + 重新生成 `.matter` |
 | 构建目标/源文件/依赖 | `src/app/BUILD.gn` |
-| 产品 VID/PID | `config/CHIPProjectAppConfig.h` |
+| 产品 VID/PID | `config/env/<env>/CHIPProjectAppConfig.h` |
 | 启动参数/调试 | `scripts/run.sh`、`.vscode/launch.json` |
