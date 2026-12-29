@@ -6,7 +6,10 @@
       "type": "shell",
       "command": "${workspaceFolder}/scripts/build.sh",
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PATH": "${env:HOME}/.local/share/dxh-matter-tools/bin:${env:PATH}"
+        }
       },
       "group": {
         "kind": "build",
@@ -25,7 +28,10 @@
       "type": "shell",
       "command": "bash -c 'set +u; source \"$(cd third_party/connectedhomeip && pwd -P)/scripts/activate.sh\" >/dev/null; set -u; gn gen out/debug --export-compile-commands'",
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PATH": "${env:HOME}/.local/share/dxh-matter-tools/bin:${env:PATH}"
+        }
       },
       "problemMatcher": []
     },
@@ -34,7 +40,10 @@
       "type": "shell",
       "command": "${workspaceFolder}/scripts/test.sh",
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PATH": "${env:HOME}/.local/share/dxh-matter-tools/bin:${env:PATH}"
+        }
       },
       "group": "test",
       "problemMatcher": ["$gcc"],

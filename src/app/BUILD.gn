@@ -18,11 +18,94 @@ executable("dxh-matter-bridge") {
     "../bridge/BridgedAttributeAccess.h",
     "../bridge/BridgedDevice.cpp",
     "../bridge/BridgedDevice.h",
+    "../bridge/MatterRuntime.cpp",
+    "../bridge/MatterRuntime.h",
+    "../bridge/MatterRuntimeMapping.h",
+    "../bridge/EndpointIdAllocator.cpp",
+    "../bridge/EndpointIdAllocator.h",
+    "../bridge/EndpointPublicationJournal.cpp",
+    "../bridge/EndpointPublicationJournal.h",
     "../bridge/StableId.cpp",
     "../bridge/StableId.h",
+    "../duwi/CloudApi.cpp",
+    "../duwi/CloudApi.h",
+    "../duwi/Crypto.cpp",
+    "../duwi/Crypto.h",
+    "../duwi/HttpClient.cpp",
+    "../duwi/HttpClient.h",
+    "../duwi/Json.cpp",
+    "../duwi/Json.h",
+    "../duwi/JsonValue.cpp",
+    "../duwi/JsonValue.h",
+    "../duwi/Mqtt.cpp",
+    "../duwi/Mqtt.h",
+    "../duwi/MqttClient.cpp",
+    "../duwi/MqttClient.h",
+    "../duwi/MqttCodec.cpp",
+    "../duwi/MqttCodec.h",
+    "../duwi/NetInternal.cpp",
+    "../duwi/NetInternal.h",
+    "../duwi/Signatures.cpp",
+    "../duwi/Signatures.h",
+    "../duwi/UdpPackage.cpp",
+    "../duwi/UdpPackage.h",
+    "../duwi/Url.cpp",
+    "../duwi/Url.h",
+    "../duwi/WebSocketClient.cpp",
+    "../duwi/WebSocketClient.h",
+    "../host/DeviceCommandBuilder.cpp",
+    "../host/DeviceCommandBuilder.h",
+    "../host/DeviceStateMapper.cpp",
+    "../host/DeviceStateMapper.h",
+    "../host/EntityCatalog.cpp",
+    "../host/EntityCatalog.h",
+    "../host/HostRuntime.cpp",
+    "../host/HostRuntime.h",
+    "../host/LanUdpService.cpp",
+    "../host/LanUdpService.h",
+    "../host/LegacyHomeKitImport.cpp",
+    "../host/LegacyHomeKitImport.h",
+    "../host/MqttCloudService.cpp",
+    "../host/MqttCloudService.h",
+    "../host/RpsClient.cpp",
+    "../host/RpsClient.h",
+    "../host/StateStore.cpp",
+    "../host/StateStore.h",
     "../model/DeviceTypes.h",
+    "../model/EntityTypes.cpp",
+    "../model/EntityTypes.h",
+    "../model/ProfileValidation.cpp",
+    "../model/ProfileValidation.h",
+    "../model/UnitConversions.cpp",
+    "../model/UnitConversions.h",
+    "../platform/AppConfig.cpp",
+    "../platform/AppConfig.h",
+    "../platform/HostConfig.cpp",
+    "../platform/HostConfig.h",
+    "../platform/HostPower.cpp",
+    "../platform/HostPower.h",
+    "../platform/Log.cpp",
+    "../platform/Log.h",
+    "../platform/LogUploader.cpp",
+    "../platform/LogUploader.h",
+    "../platform/OtaBootGate.cpp",
+    "../platform/OtaBootGate.h",
+    "../platform/OtaCloudUpdater.cpp",
+    "../platform/OtaCloudUpdater.h",
+    "../platform/OtaInstaller.cpp",
+    "../platform/OtaInstaller.h",
+    "../platform/OtaManifest.cpp",
+    "../platform/OtaManifest.h",
+    "../platform/SecureRandom.cpp",
+    "../platform/SecureRandom.h",
     "BridgeApplication.cpp",
     "BridgeApplication.h",
+    "HostBridge.cpp",
+    "HostBridge.h",
+    "LocalAdminHttp.cpp",
+    "LocalAdminHttp.h",
+    "MatterAdmin.cpp",
+    "MatterAdmin.h",
     "main.cpp",
   ]
 
@@ -30,6 +113,28 @@ executable("dxh-matter-bridge") {
   include_dirs = [ ".." ]
 
   cflags = [ "-Wconversion" ]
+  # The v2 host/duwi/platform libraries use C++ exceptions (try/catch around
+  # thread/JSON/command completion code) and std::to_chars(double), whose
+  # libc++ availability annotation starts at macOS 13.3 while the CHIP default
+  # deployment target is macOS 11.0.  The documented build prerequisite is
+  # macOS 13+; disable the libc++ availability markup for this executable so
+  # the already-written library sources compile unchanged.
+  cflags_cc = [
+    "-fexceptions",
+    "-funwind-tables",
+    "-fasynchronous-unwind-tables",
+  ]
+  defines = [ "_LIBCPP_DISABLE_AVAILABILITY" ]
+
+  # StateStore uses the system sqlite3 C API.  TLS/crypto is NOT a second
+  # OpenSSL link: the same target's include dirs already contain the SDK's
+  # BoringSSL headers (duwi/*.cpp compile against them) and //src/lib brings
+  # the BoringSSL archives into the link.
+  libs = [
+    "pthread",
+    "sqlite3",
+    "z",
+  ]
 
   deps = [
     # Addressed through the SDK examples namespace because GN visibility rules
@@ -40,6 +145,12 @@ executable("dxh-matter-bridge") {
     "${chip_root}/src/app/clusters/basic-information",
     "${chip_root}/src/app/clusters/bridged-device-basic-information-server",
     "${chip_root}/src/lib",
+    # The SDK's //src/lib only pulls BoringSSL's crypto archive.  The DUWI
+    # HTTPS/WebSocket clients (duwi/HttpClient.cpp, duwi/NetInternal.cpp,
+    # duwi/WebSocketClient.cpp) compile against the same SDK BoringSSL headers
+    # already on this target's include path and need its SSL sources; this is
+    # the SDK's own BoringSSL-with-SSL archive, NOT a second OpenSSL.
+    "${chip_root}/third_party/boringssl/repo:boringssl_with_ssl_sources",
   ]
 
   output_dir = root_out_dir

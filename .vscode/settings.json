@@ -4,7 +4,6 @@
     "*.gni": "gn"
   },
   "clangd.arguments": [
-    "--compile-commands-dir=${workspaceFolder}/out/debug",
     "--background-index",
     "--header-insertion=never"
   ],

@@ -120,9 +120,9 @@ Endpoint 布局：
 | 0 | root device |
 | 1 | Aggregator（所有桥接设备的 parent） |
 | 2 | ZAP placeholder（运行时禁用；必须包含动态 endpoint 用到的 cluster） |
-| 3..18 | 动态 endpoint（最多 16 个） |
+| 3..0xFFFE | 动态 endpoint（最多 255 个同时活跃；slot 0..254，ID 持久不复用） |
 
-Mock 设备顺序：3 = Lamp 1（on/off）、4 = Lamp 2（on/off）、5 = Temperature 1。
+Mock 设备顺序：3 = Lamp 1（on/off）、4 = Lamp 2（on/off）、5 = Temperature 1、6 = Curtain 1。
 **改 Mock 顺序或改文档里的 endpoint 号时，两处要一起改。**
 
 ---
@@ -147,8 +147,9 @@ Mock 设备顺序：3 = Lamp 1（on/off）、4 = Lamp 2（on/off）、5 = Temper
   `SetReachable()` 会自行上报 `reachable` 与事件，应用层不要重复上报。
 - **外部属性回调的 `maxReadLength` 必须严格匹配。**
   OnOff = 1 字节，温度值 = 2 字节；不匹配直接返回 `Failure`。
-- **动态 endpoint 分配逻辑在 `BridgeEndpointManager` 内，区间有限。**
-  新增/删除设备时注意 endpoint ID 回绕逻辑，不要越过 3..18。
+- **动态 endpoint 分配逻辑在 `BridgeEndpointManager` / `EndpointIdAllocator` 内。**
+  endpointId 持久、从 3 单调分配至 0xFFFE，同一 stableUid 永远回原 ID；
+  `kMaxDevices=255` 只是同时活跃的 slot 上限，不能恢复 3..257 回绕。
 - **控制台模拟需要前台 TTY**；按键在行缓冲模式下通常需要回车确认。
 - **重新配网**必须换新的 `--KVS` 路径（或删除旧 KVS），否则会因已入网而失败。
 
@@ -222,10 +223,11 @@ Mock 设备顺序：3 = Lamp 1（on/off）、4 = Lamp 2（on/off）、5 = Temper
 启动日志应包含（Mock 配置下）：
 
 ```text
-Adapter "duwi" discovered 3 device(s)
+Adapter "duwi" discovered 4 device(s)
 Added on-off-light device "DUWI Lamp 1" at endpoint 3 (slot 0)
 Added on-off-light device "DUWI Lamp 2" at endpoint 4 (slot 1)
 Added temperature-sensor device "DUWI Temperature 1" at endpoint 5 (slot 2)
+Added window-covering device "DUWI Curtain 1" at endpoint 6 (slot 3)
 DUWI Matter bridge ready. ...
 ```
 
@@ -252,7 +254,7 @@ $CT bridgeddevicebasicinformation subscribe reachable 1 5 1 10
 - [ ] 改动 ZAP 时，`zap/dxh-bridge.matter` 已重新生成并一起提交。
 - [ ] `src/model`、`src/adapters`、`src/bridge/StableId.*` 仍无 SDK 头文件。
 - [ ] 已有设备的 UniqueID 未变化。
-- [ ] 动态 endpoint 增删后仍落在 3..18，且没有重复 endpoint。
+- [ ] 动态 endpoint 增删后 ID 在 3..0xFFFE，同 stableUid 不换 ID，活跃数 ≤255 且无重复 endpoint。
 - [ ] 控制器读/写/订阅行为与适配器状态一致。
 - [ ] README/docs 中的 endpoint 号与实际一致。
 - [ ] `./scripts/format.sh` 已执行（本机需安装 `clang-format`）。

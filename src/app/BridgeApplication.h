@@ -24,6 +24,8 @@
 
 namespace dxh::app {
 
+class HostBridge;
+
 class BridgeApplication
 {
 public:
@@ -45,8 +47,9 @@ private:
     void OnAdapterStateChanged(const model::DeviceDescriptor & descriptor);
     static void ApplyAdapterUpdate(intptr_t context);
 
-    static chip::Protocols::InteractionModel::Status HandleMatterOnOffWrite(bridge::BridgedOnOffDevice & device, bool on);
-    static chip::Protocols::InteractionModel::Status HandleMatterWindowCoveringMovement(bridge::BridgedWindowCovering & device);
+    static chip::Protocols::InteractionModel::Status HandleMatterOnOffWrite(bridge::BridgedDevice & device, bool on);
+    static chip::Protocols::InteractionModel::Status HandleMatterWindowCoveringMovement(bridge::BridgedWindowCovering & device,
+                                                                                        bool tilt);
     static chip::Protocols::InteractionModel::Status HandleMatterWindowCoveringStop(bridge::BridgedWindowCovering & device);
 
     void StartConsoleThread();
@@ -55,6 +58,9 @@ private:
     void HandleConsoleInput(int ch);
 
     std::unique_ptr<adapters::MockDeviceAdapter> mAdapter;
+    /// First-phase v2 real path (HostRuntime + MatterRuntime).  Null when the
+    /// legacy MockDeviceAdapter path is active.
+    std::shared_ptr<HostBridge> mHostBridge;
     std::vector<std::unique_ptr<bridge::BridgedDevice>> mDevices;
     std::unordered_map<std::string, bridge::BridgedDevice *> mDevicesByPhysicalId;
 

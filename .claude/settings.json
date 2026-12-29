@@ -7,7 +7,16 @@
       "Bash(ninja -C out/debug -t targets all)",
       "Bash(grep -n \"Status Set\\(EndpointId endpoint, bool value\\)$\\\\|Status Set\\(EndpointId endpoint, bool value, MarkAttributeDirty\" -A 12 third_party/connectedhomeip/zzz_generated/app-common/app-common/zap-generated/attributes/Accessors.cpp)",
       "Bash(ls /Users/duwi/Downloads/zap-mac-x64/*/Contents/Resources 2>/dev/null | head -30; find /Users/duwi/Downloads/zap-mac-x64 -name '*.js' 2>/dev/null | head)",
-      "Read(//Users/duwi/Downloads/zap-mac-x64/**)"
+      "Read(//Users/duwi/Downloads/zap-mac-x64/**)",
+      "Bash(awk -F: '{print $1}')",
+      "Bash(c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src tests/test_log.cpp src/platform/Log.cpp -pthread -o out/tests/dxh-log-tests)",
+      "Bash(out/tests/dxh-log-tests)",
+      "Bash(c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src tests/test_log_uploader.cpp src/platform/LogUploader.cpp src/platform/Log.cpp src/duwi/HttpClient.cpp src/duwi/Url.cpp src/duwi/NetInternal.cpp -I/opt/homebrew/opt/openssl/include -L/opt/homebrew/opt/openssl/lib -Wl,-rpath,/opt/homebrew/opt/openssl/lib -lssl -lcrypto -pthread -o out/tests/dxh-log-uploader-tests)",
+      "Bash(out/tests/dxh-log-uploader-tests)",
+      "Bash(python3 -)",
+      "Bash(ninja --version)",
+      "Bash(c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src -I tests tests/test_mqtt_cloud_service.cpp src/host/MqttCloudService.cpp src/duwi/MqttClient.cpp src/duwi/MqttCodec.cpp src/duwi/Mqtt.cpp src/duwi/Crypto.cpp src/duwi/JsonValue.cpp src/platform/Log.cpp -I/opt/homebrew/opt/openssl/include -L/opt/homebrew/opt/openssl/lib -Wl,-rpath,/opt/homebrew/opt/openssl/lib -lcrypto -pthread -o out/tests/dxh-mqtt-cloud-service-tests)",
+      "Bash(out/tests/dxh-mqtt-cloud-service-tests)"
     ]
   }
 }

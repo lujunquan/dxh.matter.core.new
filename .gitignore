@@ -15,6 +15,10 @@ compile_commands.json
 /logs/
 *.kvs
 
+# Local runtime configuration (contains device identity and secrets)
+/config/hostconfig.yaml
+/config/appconfig.yaml
+
 # Local editor / OS
 .DS_Store
 .idea/

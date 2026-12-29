@@ -104,7 +104,7 @@ main()
 | 0 | root device | SDK 必需 |
 | 1 | Aggregator | 所有桥接设备的 parent endpoint |
 | 2 | ZAP placeholder | 包含动态 endpoint 所需的全部 cluster；运行时被禁用 |
-| 3..257 | 动态 | `CHIP_DEVICE_CONFIG_DYNAMIC_ENDPOINT_COUNT = 255` |
+| 3..0xFFFE | 动态 | 最多 255 个同时活跃；slot 0..254，endpointId 持久不复用 |
 
 动态 endpoint 的 DeviceTypeList：
 

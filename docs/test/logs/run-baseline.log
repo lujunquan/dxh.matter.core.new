@@ -1,0 +1,187 @@
+[0;32m[1798035105.348] [31314:16560195:main] [DL] KVS will be written to: file:///tmp/dxh-matter-smoke-1798035105.kvs[0m
+[0;34m[1798035105.364] [31314:16560195:main] [DL] Initializing BLE Manager[0m
+[0;32m[1798035105.364] [31314:16560195:main] [SPT] LinuxCommissionableDataProvider didn't get a PASE salt, generating one.[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL] Device Configuration:[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL]   Serial Number: TEST_SN[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL]   Vendor Id: 65521 (0xFFF1)[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL]   Product Id: 32769 (0x8001)[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL]   Product Name: DUWI Matter Bridge (Test)[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL]   Hardware Version: 0[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL]   Setup Pin Code (0 for UNKNOWN/ERROR): 20202021[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL]   Setup Discriminator (0xFFFF for UNKNOWN/ERROR): 1234 (0x4D2)[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL]   Manufacturing Date: (not set)[0m
+[0;32m[1798035105.373] [31314:16560195:main] [DL]   Device Type: 65535 (0xFFFF)[0m
+[0;32m[1798035105.373] [31314:16560195:main] [-] ==== Onboarding payload for Standard Commissioning Flow ====[0m
+[0;32m[1798035105.374] [31314:16560195:main] [SVR] SetupQRCode: [MT:-24J0KQS02-10648G00][0m
+[0;32m[1798035105.374] [31314:16560195:main] [SVR] Copy/paste the below URL in a browser to see the QR Code:[0m
+[0;32m[1798035105.374] [31314:16560195:main] [SVR] https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT%3A-24J0KQS02-10648G00[0m
+[0;32m[1798035105.374] [31314:16560195:main] [SVR] Manual pairing code: [10054912339][0m
+[0;34m[1798035105.374] [31314:16560195:main] [DL] _SetDeviceName[0m
+[0;34m[1798035105.374] [31314:16560195:main] [DL] _SetAdvertisingEnabled[0m
+[0;32m[1798035105.374] [31314:16560195:main] [SVR] Initializing session resumption storage...[0m
+[0;32m[1798035105.374] [31314:16560195:main] [SVR] Initializing subscription resumption storage...[0m
+[0;32m[1798035105.375] [31314:16560195:main] [SVR] Server initializing...[0m
+[0;34m[1798035105.375] [31314:16560195:main] [FP] Initializing FabricTable from persistent storage[0m
+[0;32m[1798035105.375] [31314:16560195:main] [TS] Last Known Good Time: [unknown][0m
+[0;32m[1798035105.375] [31314:16560195:main] [TS] Setting Last Known Good Time to firmware build time 2023-10-14T01:16:48[0m
+[0;32m[1798035105.376] [31314:16560195:main] [DMG] AccessControl: initializing[0m
+[0;32m[1798035105.376] [31314:16560195:main] [DMG] Examples::AccessControlDelegate::Init[0m
+[0;32m[1798035105.376] [31314:16560195:main] [DMG] AccessControl: setting[0m
+[0;32m[1798035105.376] [31314:16560195:main] [DMG] DefaultAclStorage: initializing[0m
+[0;32m[1798035105.376] [31314:16560195:main] [DMG] DefaultAclStorage: 0 entries loaded[0m
+[0;34m[1798035105.376] [31314:16560195:main] [IN] UDP::Init bind&listen port=5540[0m
+[0;34m[1798035105.376] [31314:16560195:main] [IN] UDP::Init bound to port=5540[0m
+[0;34m[1798035105.376] [31314:16560195:main] [IN] UDP::Init bind&listen port=5540[0m
+[0;34m[1798035105.376] [31314:16560195:main] [IN] UDP::Init bound to port=5540[0m
+[0;34m[1798035105.376] [31314:16560195:main] [IN] BLEBase::Init - setting/overriding transport[0m
+[0;32m[1798035105.376] [31314:16560195:main] [IN] TCP server listening on port 5540 for incoming connections[0m
+[0;32m[1798035105.376] [31314:16560195:main] [IN] TCP server listening on port 5540 for incoming connections[0m
+[0;34m[1798035105.376] [31314:16560195:main] [IN] TransportMgr initialized[0m
+[0;32m[1798035105.377] [31314:16560195:main] [DMG] Ember attribute persistence requires setting up[0m
+[0;32m[1798035105.377] [31314:16560195:main] [ZCL] Using ZAP configuration...[0m
+[0;34m[1798035105.377] [31314:16560195:main] [DMG] Failed to read stored attribute (0, 0x0000_002C, 0x0000_0000: src/platform/Darwin/KeyValueStoreManagerImpl.mm:243: CHIP Error 0x000000A0: Value not found in the persisted storage[0m
+[0;34m[1798035105.377] [31314:16560195:main] [DMG] Failed to read stored attribute (0, 0x0000_002C, 0x0000_0001: src/platform/Darwin/KeyValueStoreManagerImpl.mm:243: CHIP Error 0x000000A0: Value not found in the persisted storage[0m
+[0;34m[1798035105.377] [31314:16560195:main] [DMG] Failed to read stored attribute (2, 0x0000_0008, 0x0000_0000: src/platform/Darwin/KeyValueStoreManagerImpl.mm:243: CHIP Error 0x000000A0: Value not found in the persisted storage[0m
+[0;34m[1798035105.377] [31314:16560195:main] [DMG] Failed to read stored attribute (2, 0x0000_0008, 0x0000_4000: src/platform/Darwin/KeyValueStoreManagerImpl.mm:243: CHIP Error 0x000000A0: Value not found in the persisted storage[0m
+[1;31m[1798035105.377] [31314:16560195:main] [SVR] Failed to load feature map for 0/0x0000_0033 (Status 1)[0m
+[0;34m[1798035105.377] [31314:16560195:main] [DMG] Endpoint 2, Cluster 0x0000_0008 update version to 45331a52[0m
+[0;34m[1798035105.378] [31314:16560195:main] [EVL] LogEvent event number: 0x0000000000000000 priority: 2, endpoint id:  0x0 cluster id: 0x0000_0033 event id: 0x3 Epoch timestamp: 0x000001A2A33E6662[0m
+[0;34m[1798035105.378] [31314:16560195:main] [ZCL] UnitLocalization ep0 set default TemperatureUnit: 1[0m
+[0;32m[1798035105.379] [31314:16560195:main] [DMG] AccessControlCluster: initializing[0m
+[0;34m[1798035105.379] [31314:16560195:main] [IN] SecureSession[0x105875d20]: Allocated Type:1 LSID:43758[0m
+[0;34m[1798035105.379] [31314:16560195:main] [SC] Assigned local session key ID 43758[0m
+[0;34m[1798035105.379] [31314:16560195:main] [SC] Waiting for PBKDF param request[0m
+[0;34m[1798035105.379] [31314:16560195:main] [DL] _SetAdvertisingEnabled[0m
+[0;32m[1798035105.379] [31314:16560195:main] [SVR] BLE networking available but BLE advertising is not supported[0m
+[0;32m[1798035105.379] [31314:16560195:main] [DIS] Updating services using commissioning mode 1[0m
+[0;34m[1798035105.379] [31314:16560195:main] [DL] Using WiFi MAC for hostname[0m
+[0;34m[1798035105.379] [31314:16560195:main] [DIS] DNS-SD Pairing Instruction not set[0m
+[0;32m[1798035105.379] [31314:16560195:main] [DIS] Advertise commission parameter vendorID=65521 productID=32769 discriminator=1234/04 cm=1 cp=0 jf=0[0m
+[0;32m[1798035105.379] [31314:16560195:main] [DIS] Registering service CD4C3C4D17C42EAF on host D011E57C4961.local. with port 5540 and type: _matterc._udp,_V65521,_S4,_L1234,_CM on interface id: 0[0m
+[0;32m[1798035105.381] [31314:16560195:main] [DIS] Updating services using commissioning mode 1[0m
+[0;34m[1798035105.381] [31314:16560195:main] [DL] Using WiFi MAC for hostname[0m
+[0;34m[1798035105.382] [31314:16560195:main] [DIS] DNS-SD Pairing Instruction not set[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DIS] Advertise commission parameter vendorID=65521 productID=32769 discriminator=1234/04 cm=1 cp=0 jf=0[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DIS] Registering service CD4C3C4D17C42EAF on host D011E57C4961.local. with port 5540 and type: _matterc._udp,_V65521,_S4,_L1234,_CM on interface id: 0[0m
+[0;32m[1798035105.382] [31314:16560195:main] [IN] CASE Server enabling CASE session setups[0m
+[0;34m[1798035105.382] [31314:16560195:main] [IN] SecureSession[0x1058762a0]: Allocated Type:2 LSID:43759[0m
+[0;34m[1798035105.382] [31314:16560195:main] [SC] Allocated SecureSession (0x1058762a0) - waiting for Sigma1 msg[0m
+[0;32m[1798035105.382] [31314:16560195:main] [SVR] Joining Multicast groups[0m
+[0;34m[1798035105.382] [31314:16560195:main] [ZCL] Emitting StartUp event[0m
+[0;34m[1798035105.382] [31314:16560195:main] [EVL] LogEvent event number: 0x0000000000000001 priority: 2, endpoint id:  0x0 cluster id: 0x0000_0028 event id: 0x0 Epoch timestamp: 0x000001A2A33E6666[0m
+[0;32m[1798035105.382] [31314:16560195:main] [SVR] Server initialization complete[0m
+[0;32m[1798035105.382] [31314:16560195:main] [SVR] Server Listening...[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL] Device Configuration:[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL]   Serial Number: TEST_SN[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL]   Vendor Id: 65521 (0xFFF1)[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL]   Product Id: 32769 (0x8001)[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL]   Product Name: DUWI Matter Bridge (Test)[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL]   Hardware Version: 0[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL]   Setup Pin Code (0 for UNKNOWN/ERROR): 20202021[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL]   Setup Discriminator (0xFFFF for UNKNOWN/ERROR): 1234 (0x4D2)[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL]   Manufacturing Date: (not set)[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL]   Device Type: 65535 (0xFFFF)[0m
+[0;32m[1798035105.382] [31314:16560195:main] [SVR] SetupQRCode: [MT:-24J0KQS02-10648G00][0m
+[0;32m[1798035105.382] [31314:16560195:main] [SVR] Copy/paste the below URL in a browser to see the QR Code:[0m
+[0;32m[1798035105.382] [31314:16560195:main] [SVR] https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT%3A-24J0KQS02-10648G00[0m
+[0;32m[1798035105.382] [31314:16560195:main] [SVR] Manual pairing code: [10054912339][0m
+[0;32m[1798035105.382] [31314:16560195:main] [SVR] DUWI Matter bridge initializing[0m
+[0;32m[1798035105.382] [31314:16560195:main] [ZCL] Shuting down on/off server cluster on endpoint 2[0m
+[0;32m[1798035105.382] [31314:16560195:main] [ZCL] Shuting down level control server cluster on endpoint 2[0m
+[0;34m[1798035105.382] [31314:16560195:main] [DMG] Endpoint 0, Cluster 0x0000_001D update version to 292dc158[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL] Dynamic bridged endpoints start at 3 (placeholder endpoint 2 disabled)[0m
+[0;32m[1798035105.382] [31314:16560195:main] [SVR] Adapter "duwi" discovered 4 device(s)[0m
+[0;34m[1798035105.382] [31314:16560195:main] [DMG] Endpoint 1, Cluster 0x0000_001D update version to 4748d732[0m
+[0;34m[1798035105.382] [31314:16560195:main] [DMG] Endpoint 0, Cluster 0x0000_001D update version to 292dc159[0m
+[0;32m[1798035105.382] [31314:16560195:main] [DL] Added on-off-light device "DUWI Lamp 1" at endpoint 3 (slot 0)[0m
+[0;34m[1798035105.383] [31314:16560195:main] [DMG] Endpoint 1, Cluster 0x0000_001D update version to 4748d733[0m
+[0;34m[1798035105.383] [31314:16560195:main] [DMG] Endpoint 0, Cluster 0x0000_001D update version to 292dc15a[0m
+[0;32m[1798035105.383] [31314:16560195:main] [DL] Added on-off-light device "DUWI Lamp 2" at endpoint 4 (slot 1)[0m
+[0;34m[1798035105.383] [31314:16560195:main] [DMG] Endpoint 1, Cluster 0x0000_001D update version to 4748d734[0m
+[0;34m[1798035105.383] [31314:16560195:main] [DMG] Endpoint 0, Cluster 0x0000_001D update version to 292dc15b[0m
+[0;32m[1798035105.383] [31314:16560195:main] [DL] Added temperature-sensor device "DUWI Temperature 1" at endpoint 5 (slot 2)[0m
+[0;34m[1798035105.383] [31314:16560195:main] [DMG] Endpoint 1, Cluster 0x0000_001D update version to 4748d735[0m
+[0;34m[1798035105.383] [31314:16560195:main] [DMG] Endpoint 0, Cluster 0x0000_001D update version to 292dc15c[0m
+[0;32m[1798035105.383] [31314:16560195:main] [DL] Added window-covering device "DUWI Curtain 1" at endpoint 6 (slot 3)[0m
+[0;34m[1798035105.383] [31314:16560195:main] [DMG] Endpoint 6, Cluster 0x0000_0102 update version to c7f9f4f0[0m
+[0;34m[1798035105.383] [31314:16560195:main] [DMG] Endpoint 6, Cluster 0x0000_0102 update version to c7f9f4f1[0m
+[0;32m[1798035105.383] [31314:16560195:main] [DL] WindowCovering[DUWI Curtain 1]: endpoint 6 initialized (type=4 endProductType=16)[0m
+[0;32m[1798035105.383] [31314:16560195:main] [SVR] DUWI Matter bridge ready. Console: c=toggle lights, t=+1C, u=sensor offline, v=sensor online[0m
+[0;32m[1798035105.383] [31314:16560195:main] [DL] ===== APP STATUS: Starting event loop =====[0m
+[0;34m[1798035105.383] [31314:16560198:chip] [DL] _OnPlatformEvent[0m
+[0;32m[1798035105.383] [31314:16560198:chip] [DIS] Updating services using commissioning mode 1[0m
+[0;34m[1798035105.383] [31314:16560198:chip] [DL] Using WiFi MAC for hostname[0m
+[0;34m[1798035105.384] [31314:16560198:chip] [DIS] DNS-SD Pairing Instruction not set[0m
+[0;32m[1798035105.384] [31314:16560198:chip] [DIS] Advertise commission parameter vendorID=65521 productID=32769 discriminator=1234/04 cm=1 cp=0 jf=0[0m
+[0;32m[1798035105.384] [31314:16560198:chip] [DIS] Registering service CD4C3C4D17C42EAF on host D011E57C4961.local. with port 5540 and type: _matterc._udp,_V65521,_S4,_L1234,_CM on interface id: 0[0m
+[0;34m[1798035105.384] [31314:16560198:chip] [DL] _OnPlatformEvent[0m
+[0;32m[1798035105.385] [31314:16560198:chip] [IM] No subscriptions to resume[0m
+[0;32m[1798035106.078] [31314:16560198:chip] [DIS] Mdns: OnRegister name: CD4C3C4D17C42EAF, type: _matterc._udp., domain: local., flags: 2, err: 0 (kDNSServiceErr_NoError)[0m
+[0;32m[1798035106.079] [31314:16560198:chip] [IN] Status: Satisfied[0m
+[0;32m[1798035106.079] [31314:16560198:chip] [IN] 	lo0 (1 / Loopback)[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 		* ipv4: 127.0.0.1[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 		* ipv6: ::1[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 		* ipv6: fe80::1[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 	lo0 (1 / Loopback)[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 		* ipv4: 127.0.0.1[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 		* ipv4: 127.0.0.1[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 		* ipv6: ::1[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 		* ipv6: fe80::1[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 		* ipv6: ::1[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] 		* ipv6: fe80::1[0m
+[0;32m[1798035106.080] [31314:16560198:chip] [IN] Status: Satisfied[0m
+[0;32m[1798035106.082] [31314:16560198:chip] [IN] 	en0 (7 / Wired)[0m
+[0;32m[1798035106.082] [31314:16560198:chip] [IN] 		* ipv4: 192.168.0.3[0m
+[0;32m[1798035106.082] [31314:16560198:chip] [IN] 		* ipv6: fe80::1c1a:b771:6fb9:8bfa[0m
+[0;32m[1798035106.084] [31314:16560198:chip] [IN] 	en0 (7 / Wired)[0m
+[0;32m[1798035106.084] [31314:16560198:chip] [IN] 		* ipv4: 192.168.0.3[0m
+[0;32m[1798035106.084] [31314:16560198:chip] [IN] 		* ipv4: 192.168.0.3[0m
+[0;32m[1798035106.084] [31314:16560198:chip] [IN] 		* ipv6: fe80::1c1a:b771:6fb9:8bfa[0m
+[0;32m[1798035106.084] [31314:16560198:chip] [IN] 		* ipv6: fe80::1c1a:b771:6fb9:8bfa[0m
+[0;32m[1798035106.086] [31314:16560198:chip] [IN] 	en1 (16 / WiFi)[0m
+[0;32m[1798035106.086] [31314:16560198:chip] [IN] 		* ipv4: 192.168.1.105[0m
+[0;32m[1798035106.086] [31314:16560198:chip] [IN] 		* ipv6: fe80::83a:3cd2:f9b3:3280[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] mDNS service published: _matterc._udp; instance name: CD4C3C4D17C42EAF[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 1[0m
+[0;32m[1798035106.092] [31314:16560198:chip] [DIS] Mdns: OnRegisterRecord flags: 0[0m
+[0;34m[1798035130.288] [31314:16560198:chip] [ZCL] Emitting ShutDown event[0m
+[0;34m[1798035130.288] [31314:16560198:chip] [EVL] LogEvent event number: 0x0000000000000002 priority: 2, endpoint id:  0x0 cluster id: 0x0000_0028 event id: 0x1 Epoch timestamp: 0x000001A2A33EC7B0[0m
+[0;34m[1798035130.288] [31314:16560198:chip] [DMG] All ReadHandler-s are clean, clear GlobalDirtySet[0m
+[0;32m[1798035130.288] [31314:16560195:main] [SVR] DUWI Matter bridge shutting down[0m
+[0;34m[1798035130.339] [31314:16560195:main] [DMG] Endpoint 1, Cluster 0x0000_001D update version to 4748d736[0m
+[0;34m[1798035130.339] [31314:16560195:main] [DMG] Endpoint 0, Cluster 0x0000_001D update version to 292dc15d[0m
+[0;32m[1798035130.339] [31314:16560195:main] [DL] Removed device "DUWI Curtain 1" from endpoint 6 (slot 3)[0m
+[0;34m[1798035130.339] [31314:16560195:main] [DMG] Endpoint 1, Cluster 0x0000_001D update version to 4748d737[0m
+[0;34m[1798035130.339] [31314:16560195:main] [DMG] Endpoint 0, Cluster 0x0000_001D update version to 292dc15e[0m
+[0;32m[1798035130.339] [31314:16560195:main] [DL] Removed device "DUWI Temperature 1" from endpoint 5 (slot 2)[0m
+[0;34m[1798035130.339] [31314:16560195:main] [DMG] Endpoint 1, Cluster 0x0000_001D update version to 4748d738[0m
+[0;34m[1798035130.339] [31314:16560195:main] [DMG] Endpoint 0, Cluster 0x0000_001D update version to 292dc15f[0m
+[0;32m[1798035130.339] [31314:16560195:main] [DL] Removed device "DUWI Lamp 2" from endpoint 4 (slot 1)[0m
+[0;34m[1798035130.339] [31314:16560195:main] [DMG] Endpoint 1, Cluster 0x0000_001D update version to 4748d739[0m
+[0;34m[1798035130.339] [31314:16560195:main] [DMG] Endpoint 0, Cluster 0x0000_001D update version to 292dc160[0m
+[0;32m[1798035130.339] [31314:16560195:main] [DL] Removed device "DUWI Lamp 1" from endpoint 3 (slot 0)[0m
+[0;34m[1798035130.344] [31314:16560195:main] [IN] SecureSession[0x1058762a0]: Released - Type:2 LSID:43759[0m
+[0;34m[1798035130.345] [31314:16560195:main] [DMG] All ReadHandler-s are clean, clear GlobalDirtySet[0m
+[0;32m[1798035130.345] [31314:16560195:main] [IM] Shutting down data model provider 0x1049bb290[0m
+[0;32m[1798035130.345] [31314:16560195:main] [DMG] AccessControlCluster: shutdown[0m
+[0;32m[1798035130.345] [31314:16560195:main] [DMG] CodegenDataModelProvider::Shutdown() complete[0m
+[0;34m[1798035130.345] [31314:16560195:main] [IN] SecureSession[0x105875d20]: MarkForEviction Type:1 LSID:43758[0m
+[0;32m[1798035130.345] [31314:16560195:main] [SC] SecureSession[0x105875d20, LSID:43758]: State change 'kEstablishing' --> 'kPendingEviction'[0m
+[0;34m[1798035130.345] [31314:16560195:main] [IN] SecureSession[0x105875d20]: Released - Type:1 LSID:43758[0m
+[0;34m[1798035130.345] [31314:16560195:main] [DL] _SetAdvertisingEnabled[0m
+[0;32m[1798035130.345] [31314:16560195:main] [BLE] ConnectionDelegate CancelConnection[0m
+[0;32m[1798035130.345] [31314:16560195:main] [DMG] AccessControl: finishing[0m
+[0;32m[1798035130.345] [31314:16560195:main] [DMG] Examples::AccessControlDelegate::Finish[0m
+[0;32m[1798035130.345] [31314:16560195:main] [DL] Inet Layer shutdown[0m
+[0;32m[1798035130.345] [31314:16560195:main] [DL] BLE Layer shutdown[0m
+[0;32m[1798035130.345] [31314:16560195:main] [DL] System Layer shutdown[0m

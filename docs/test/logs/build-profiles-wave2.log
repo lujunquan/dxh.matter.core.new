@@ -1,0 +1,16 @@
+note: some connectedhomeip submodules are not initialized (vendor SDKs).
+      for a full SDK checkout run:
+      /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip/scripts/checkout_submodules.py --shallow --platform <platform>
+connectedhomeip : /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip
+build_overrides : /Volumes/work/Program/dxh.matter.core.new/build_overrides -> /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip/examples/build_overrides
+chip_root       : /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip
+sdk example link: /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip/examples/dxh-matter-core -> /Volumes/work/Program/dxh.matter.core.new
+20261224 02:00:24 INF Environment passes all checks!
+Environment: test (config/env/test) -> out/debug
+Generating compile_commands took 33ms
+Done. Made 6405 targets from 613 files in 645ms
+ninja: Entering directory `out/debug'
+ninja: no work to do.
+
+Built: /Volumes/work/Program/dxh.matter.core.new/out/debug/dxh-matter-bridge
+exit=0

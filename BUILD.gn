@@ -4,3 +4,9 @@
 group("default") {
   deps = [ "//src/app:dxh-matter-bridge" ]
 }
+
+# Capacity integration harness: built explicitly when its real-255-endpoint
+# acceptance run is requested. Not part of the default bridge target.
+group("capacity_harness") {
+  deps = [ "//tests/matter_capacity_integration:dxh-matter-capacity-harness" ]
+}

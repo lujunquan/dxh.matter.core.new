@@ -162,7 +162,7 @@ CT=third_party/connectedhomeip/out/darwin-arm64-chip-tool-clang/chip-tool
 
 $CT pairing onnetwork 1 20202021
 
-# endpoint 0 的 parts-list 展示真实拓扑（固定 0/1/2 + 动态 3..257）
+# endpoint 0 的 parts-list 展示真实拓扑（固定 0/1/2 + 动态，最多 255 个活跃；ID 3..0xFFFE）
 $CT descriptor read parts-list 1 0
 $CT descriptor read device-type-list 1 3
 

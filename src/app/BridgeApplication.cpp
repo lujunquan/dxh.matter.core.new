@@ -24,6 +24,7 @@
 #include <utility>
 #include <variant>
 
+#include "HostBridge.h"
 #include "bridge/BridgeEndpointManager.h"
 #include "bridge/BridgedAttributeAccess.h"
 #include "bridge/StableId.h"
@@ -63,6 +64,33 @@ void BridgeApplication::Init()
     ChipLogProgress(AppServer, "DUWI Matter bridge initializing");
 
     bridge::BridgeEndpointManager::Instance().Initialize();
+
+    // v2 composition root, first phase: when the host configuration
+    // (HostConfig via LoadDefaultHostConfig) and the application configuration
+    // (AppConfig at $DXH_APP_CONFIG, ./config/appconfig.yaml or
+    // /etc/hostconfig/appconfig.yaml) are both
+    // loadable, use the real HostRuntime + MatterRuntime path.  Otherwise keep
+    // the legacy MockDeviceAdapter path below.
+    mHostBridge = HostBridge::CreateFromEnvironment();
+    if (mHostBridge != nullptr)
+    {
+        // MatterRuntime::Initialize() installs its own OnOff/WindowCovering
+        // write handlers, so the BridgeApplication::HandleMatter* handlers
+        // below must NOT be installed on the real path (no double registration).
+        bridge::MatterRuntime::Instance().Initialize();
+        if (mHostBridge->Start())
+        {
+            ChipLogProgress(AppServer,
+                            "DUWI Matter bridge ready (HostRuntime path): the host worker applies the persisted "
+                            "endpoint publications and the host snapshot on the Matter thread");
+        }
+        else
+        {
+            ChipLogError(AppServer, "HostRuntime path could not start; staying on the real path (no mock fallback)");
+        }
+        return;
+    }
+
     bridge::SetOnOffWriteHandler(&BridgeApplication::HandleMatterOnOffWrite);
     bridge::BridgedWindowCovering::SetCommandHandlers(&BridgeApplication::HandleMatterWindowCoveringMovement,
                                                       &BridgeApplication::HandleMatterWindowCoveringStop);
@@ -86,6 +114,24 @@ void BridgeApplication::Init()
 void BridgeApplication::Shutdown()
 {
     ChipLogProgress(AppServer, "DUWI Matter bridge shutting down");
+
+    if (mHostBridge != nullptr)
+    {
+        // Real path stop order: HostBridge::Stop() stops the publication
+        // timer, joins the host worker (HostRuntime::Stop) and clears the
+        // command sink; MatterRuntime::Shutdown() removes the endpoints and
+        // clears its Matter write handlers.
+        mHostBridge->Stop();
+        bridge::MatterRuntime::Instance().Shutdown();
+
+        // Endpoint retirements recorded while MatterRuntime tears its
+        // endpoints down are not device retirements: HostRuntime is already
+        // stopped, so drop them instead of replaying them at the next start.
+        (void) bridge::BridgeEndpointManager::Instance().TakePendingEndpointPublicationChanges();
+        mHostBridge.reset();
+        ChipLogProgress(AppServer, "DUWI Matter bridge stopped (HostRuntime path)");
+        return;
+    }
 
     StopConsoleThread();
     bridge::SetOnOffWriteHandler(nullptr);
@@ -116,7 +162,10 @@ void BridgeApplication::AddDiscoveredDevices()
         const int slot = bridge::BridgeEndpointManager::Instance().AddDevice(device.get());
         if (slot < 0)
         {
-            ChipLogError(AppServer, "Skipping device \"%s\": could not allocate a dynamic endpoint", descriptor.physicalId.c_str());
+            ChipLogError(AppServer, "Skipping device \"%s\": could not add a dynamic endpoint (reason=%s)",
+                         descriptor.physicalId.c_str(),
+                         bridge::BridgeEndpointManager::AddDeviceErrorName(
+                             bridge::BridgeEndpointManager::Instance().GetLastAddError()));
             continue;
         }
 
@@ -214,15 +263,19 @@ void BridgeApplication::ApplyAdapterUpdate(intptr_t context)
     case model::DeviceKind::kWindowCovering: {
         const auto & state = std::get<model::WindowCoveringState>(descriptor->state);
         static_cast<bridge::BridgedWindowCovering *>(device)->ApplyPosition(state.liftPercent100ths, state.targetLiftPercent100ths,
-                                                                            state.motion);
+                                                                            0, 0, state.motion);
         break;
     }
+    default:
+        // The mock adapter only produces the three legacy descriptors; other
+        // kinds are produced exclusively by the HostRuntime/MatterRuntime path.
+        break;
     }
 
     Platform::Delete(descriptor);
 }
 
-Status BridgeApplication::HandleMatterOnOffWrite(bridge::BridgedOnOffDevice & device, bool on)
+Status BridgeApplication::HandleMatterOnOffWrite(bridge::BridgedDevice & device, bool on)
 {
     auto & app = BridgeApplication::Instance();
     if (app.mAdapter == nullptr)
@@ -240,11 +293,16 @@ Status BridgeApplication::HandleMatterOnOffWrite(bridge::BridgedOnOffDevice & de
     return Status::Success;
 }
 
-Status BridgeApplication::HandleMatterWindowCoveringMovement(bridge::BridgedWindowCovering & device)
+Status BridgeApplication::HandleMatterWindowCoveringMovement(bridge::BridgedWindowCovering & device, bool tilt)
 {
     auto & app = BridgeApplication::Instance();
     if (app.mAdapter == nullptr)
     {
+        return Status::Failure;
+    }
+    if (tilt)
+    {
+        // The mock devices do not have a tilt-capable WindowCovering.
         return Status::Failure;
     }
 

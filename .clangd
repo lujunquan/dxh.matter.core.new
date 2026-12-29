@@ -1,3 +1,2 @@
 CompileFlags:
-  Add:
-    - -I../../third_party/connectedhomeip/config/standalone
+  CompilationDatabase: out/debug

@@ -1,0 +1,79 @@
+note: some connectedhomeip submodules are not initialized (vendor SDKs).
+      for a full SDK checkout run:
+      /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip/scripts/checkout_submodules.py --shallow --platform <platform>
+connectedhomeip : /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip
+build_overrides : /Volumes/work/Program/dxh.matter.core.new/build_overrides -> /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip/examples/build_overrides
+chip_root       : /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip
+sdk example link: /Volumes/work/Program/dxh.matter.core.new/third_party/connectedhomeip/examples/dxh-matter-core -> /Volumes/work/Program/dxh.matter.core.new
+20261224 08:23:39 INF Environment passes all checks!
+Environment: test (config/env/test) -> out/debug
+Generating compile_commands took 34ms
+Done. Made 6408 targets from 622 files in 785ms
+ninja: Entering directory `out/debug'
+ninja: warning: premature end of file; recovering
+[0/1] Regenerating ninja files
+ninja: warning: premature end of file; recovering
+[1/62] c++ obj/src/platform/dxh-matter-bridge.OtaManifest.cpp.o
+[2/62] c++ obj/src/platform/dxh-matter-bridge.OtaBootGate.cpp.o
+[3/62] c++ obj/src/host/dxh-matter-bridge.LegacyHomeKitImport.cpp.o
+[4/62] c++ obj/src/platform/dxh-matter-bridge.OtaInstaller.cpp.o
+[5/62] c++ obj/src/adapters/dxh-matter-bridge.MockDeviceAdapter.cpp.o
+[6/62] c++ obj/src/host/dxh-matter-bridge.StateStore.cpp.o
+[7/62] c++ obj/src/host/dxh-matter-bridge.RpsClient.cpp.o
+[8/62] c++ obj/third_party/connectedhomeip/src/app/util/dxh-bridge-data-model.privilege-storage.cpp.o
+[9/62] c++ obj/src/app/dxh-matter-bridge.LocalAdminHttp.cpp.o
+[10/62] c++ obj/src/host/dxh-matter-bridge.HostRuntime.cpp.o
+[11/62] c++ obj/src/bridge/dxh-matter-bridge.BridgedAttributeAccess.cpp.o
+[12/62] c++ obj/src/bridge/dxh-matter-bridge.BridgeEndpointManager.cpp.o
+[13/62] c++ obj/src/bridge/dxh-matter-bridge.BridgedDevice.cpp.o
+[14/62] c++ obj/third_party/connectedhomeip/src/data-model-providers/codegen/dxh-bridge-data-model.ClusterIntegration.cpp.o
+[15/62] c++ obj/third_party/connectedhomeip/src/data-model-providers/codegen/dxh-bridge-data-model.CodegenDataModelProvider.cpp.o
+[16/62] c++ obj/third_party/connectedhomeip/src/app/util/dxh-bridge-data-model.ember-io-storage.cpp.o
+[17/62] c++ obj/third_party/connectedhomeip/src/data-model-providers/codegen/dxh-bridge-data-model.CodegenDataModelProvider_Read.cpp.o
+[18/62] c++ obj/third_party/connectedhomeip/src/data-model-providers/codegen/dxh-bridge-data-model.CodegenDataModelProvider_Write.cpp.o
+[19/62] c++ obj/src/app/dxh-matter-bridge.MatterAdmin.cpp.o
+[20/62] c++ obj/src/bridge/dxh-matter-bridge.MatterRuntime.cpp.o
+[21/62] c++ obj/src/app/dxh-matter-bridge.BridgeApplication.cpp.o
+[22/62] c++ obj/third_party/connectedhomeip/src/app/util/dxh-bridge-data-model.DataModelHandler.cpp.o
+[23/62] c++ obj/src/app/dxh-matter-bridge.HostBridge.cpp.o
+[24/62] c++ obj/third_party/connectedhomeip/src/app/util/dxh-bridge-data-model.attribute-table.cpp.o
+[25/62] c++ obj/third_party/connectedhomeip/src/app/util/dxh-bridge-data-model.util.cpp.o
+[26/62] c++ obj/third_party/connectedhomeip/src/app/util/dxh-bridge-data-model.attribute-storage.cpp.o
+[27/62] c++ obj/third_party/connectedhomeip/src/app/clusters/air-quality-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[28/62] c++ obj/third_party/connectedhomeip/src/app/clusters/administrator-commissioning-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[29/62] c++ obj/third_party/connectedhomeip/src/app/clusters/access-control-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[30/62] c++ obj/third_party/connectedhomeip/src/app/clusters/color-control-server/codegen/dxh-bridge-data-model.color-control-server.cpp.o
+[31/62] c++ obj/third_party/connectedhomeip/src/app/clusters/on-off-server/codegen/dxh-bridge-data-model.mode-base-integration.cpp.o
+[32/62] c++ obj/third_party/connectedhomeip/src/app/clusters/on-off-server/codegen/dxh-bridge-data-model.mode-select-integration.cpp.o
+[33/62] c++ obj/third_party/connectedhomeip/src/app/clusters/basic-information/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[34/62] c++ obj/third_party/connectedhomeip/src/app/clusters/descriptor/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[35/62] c++ obj/third_party/connectedhomeip/src/app/clusters/ethernet-network-diagnostics-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[36/62] c++ obj/third_party/connectedhomeip/src/app/clusters/fan-control-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[37/62] c++ obj/third_party/connectedhomeip/src/app/clusters/general-diagnostics-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[38/62] c++ obj/third_party/connectedhomeip/src/app/clusters/group-key-mgmt-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[39/62] c++ obj/third_party/connectedhomeip/src/app/clusters/illuminance-measurement-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[40/62] c++ obj/third_party/connectedhomeip/src/app/clusters/level-control/codegen/dxh-bridge-data-model.level-control.cpp.o
+[41/62] c++ obj/third_party/connectedhomeip/src/app/clusters/occupancy-sensor-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[42/62] c++ obj/third_party/connectedhomeip/src/app/clusters/on-off-server/codegen/dxh-bridge-data-model.level-control-integration.cpp.o
+[43/62] c++ obj/third_party/connectedhomeip/src/app/clusters/on-off-server/codegen/dxh-bridge-data-model.scenes-integration.cpp.o
+[44/62] c++ obj/third_party/connectedhomeip/src/app/clusters/on-off-server/codegen/dxh-bridge-data-model.on-off-server.cpp.o
+[45/62] c++ obj/third_party/connectedhomeip/src/app/clusters/software-diagnostics-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[46/62] c++ obj/third_party/connectedhomeip/src/app/clusters/relative-humidity-measurement-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[47/62] c++ obj/third_party/connectedhomeip/src/app/clusters/switch-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[48/62] c++ obj/third_party/connectedhomeip/src/app/clusters/operational-credentials-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[49/62] c++ obj/third_party/connectedhomeip/src/app/clusters/thermostat-server/dxh-bridge-data-model.PresetStructWithOwnedMembers.cpp.o
+[50/62] c++ obj/third_party/connectedhomeip/src/app/clusters/temperature-measurement-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[51/62] c++ obj/third_party/connectedhomeip/src/app/clusters/thermostat-server/dxh-bridge-data-model.ThermostatCluster.cpp.o
+[52/62] c++ obj/third_party/connectedhomeip/src/app/clusters/thermostat-server/dxh-bridge-data-model.ThermostatClusterAtomic.cpp.o
+[53/62] c++ obj/third_party/connectedhomeip/src/app/clusters/thermostat-server/dxh-bridge-data-model.ThermostatClusterSuggestions.cpp.o
+[54/62] c++ obj/third_party/connectedhomeip/src/app/clusters/thermostat-server/dxh-bridge-data-model.ThermostatClusterPresets.cpp.o
+[55/62] c++ obj/third_party/connectedhomeip/src/app/clusters/wifi-network-diagnostics-server/dxh-bridge-data-model.CodegenIntegration.cpp.o
+[56/62] c++ obj/BUILD_DIR/gen/third_party/connectedhomeip/examples/dxh-matter-core/zap/app/dxh-bridge-data-model_codegen.callback-stub.cpp.o
+[57/62] c++ obj/BUILD_DIR/gen/third_party/connectedhomeip/examples/dxh-matter-core/zap/app/dxh-bridge-data-model_codegen.cluster-callbacks.cpp.o
+[58/62] c++ obj/third_party/connectedhomeip/src/app/clusters/window-covering-server/dxh-bridge-data-model.WindowCoveringCluster.cpp.o
+[59/62] c++ obj/BUILD_DIR/gen/third_party/connectedhomeip/examples/dxh-matter-core/zap/zapgen/zap-generated/dxh-bridge-data-model_zapgen.CodeDrivenInitShutdown.cpp.o
+[60/62] c++ obj/BUILD_DIR/gen/third_party/connectedhomeip/examples/dxh-matter-core/zap/zapgen/zap-generated/dxh-bridge-data-model_zapgen.IMClusterCommandHandler.cpp.o
+[61/62] ld ./dxh-matter-bridge
+
+Built: /Volumes/work/Program/dxh.matter.core.new/out/debug/dxh-matter-bridge
+exit=0

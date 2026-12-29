@@ -276,11 +276,11 @@ BridgedDevice                     BDBI delegate + 设备元数据
 
 ```cpp
 kMaxDevices             = CHIP_DEVICE_CONFIG_DYNAMIC_ENDPOINT_COUNT   // 255
-kMaxClustersPerEndpoint = 4
 kAggregatorEndpointId   = 1
 mDevices[255]           // slot -> BridgedDevice*
-mDataVersions[255][4]   // 每个 slot 每个 cluster 的 DataVersion
+mDataVersions           // per-slot std::vector<DataVersion>，长度来自 endpoint template
 mFirstDynamicEndpoint   // = fixedEndpointCount（当前为 3）
+EndpointIdAllocator     // stableUid→endpointId 持久映射；3..0xFFFE，不复用
 ```
 
 - `Initialize()`：计算动态起点（fixed 端点 0/1/2 → 3），并**禁用最后一个 fixed
@@ -288,13 +288,12 @@ mFirstDynamicEndpoint   // = fixedEndpointCount（当前为 3）
 - `AddDevice()`：
   1. 找空 slot；
   2. 按 `DeviceKind` 选 `EmberAfEndpointType`、device type 列表、cluster 数量；
-  3. 从 `mNextEndpointId` 开始尝试 `emberAfSetDynamicEndpointWithEpUniqueId`
-     （或非 UniqueID 版本）；
-  4. 若返回 `CHIP_ERROR_ENDPOINT_EXISTS`，在 3..257 内循环找下一个 id；
-  5. 成功后记录 slot，并**在端点存在之后**注册 BDBI cluster；
-  6. 返回 slot；失败返回 -1。
-- `RemoveDevice()`：`device->Unregister()` → `emberAfClearDynamicEndpoint(slot)`
-  → 清 slot。
+  3. 向 `EndpointIdAllocator` 取持久 endpointId（同 stableUid 回原 ID；3..0xFFFE，不回绕）；
+  4. 设置 dynamic endpoint；失败则清 endpoint/DataVersion，allocator.Release 保留 tombstone；
+  5. 成功后记录 slot，并**在端点存在之后**注册 BDBI cluster；注册失败同样完整回滚；
+  6. 返回 slot；失败原因见 `GetLastAddError()`。
+- `RemoveDevice()`：关闭 cluster → `device->Unregister()` → 清 dynamic endpoint
+  → 清 slot/DataVersion → `EndpointIdAllocator::Release`（tombstone）→ 发布 retired 变更。
 - `FindByEndpoint()`：`emberAfGetDynamicIndexFromEndpoint` → slot → 设备。
 - `FindByPhysicalId()`：线性查 `mDevices`。
 
@@ -390,7 +389,7 @@ stdin 在独立线程读取，通过 `SystemLayer().ScheduleLambda` 投递到 Ma
 | 0 | Root device，19 个 cluster（Descriptor、AccessControl、BasicInformation、网络/诊断、OperationalCredentials…） | 正常 |
 | 1 | Aggregator：`Identify` + `Descriptor` | 正常；所有桥接设备的 parent |
 | 2 | ZAP **placeholder**：`OnOff`、`LevelControl`、`Descriptor`、`Switch`、`TemperatureMeasurement` | **启动后被禁用**，仅用于生成 cluster 实现 |
-| 3..257 | 动态 endpoint（255 个） | 运行时按发现结果创建 |
+| 3..0xFFFE | 动态 endpoint（最多 255 个同时活跃） | 运行时按发现结果创建；endpointId 持久不复用 |
 
 为什么需要 placeholder：`DECLARE_DYNAMIC_CLUSTER` 只提供属性元数据，cluster 的
 实现和回调注册由 codegen 根据固定 endpoint 生成。动态 endpoint 用到的每个
@@ -517,8 +516,9 @@ private:
    （见 [zap/README.md](../zap/README.md)）。
 6. **工厂**：[BridgeApplication.cpp](../src/app/BridgeApplication.cpp) 的
    `CreateDevice()` 构造新子类并接好 changed callback。
-7. **容量**：若单个 endpoint 的 cluster 数超过 4，调整
-   `kMaxClustersPerEndpoint` 与 `mDataVersions`。
+7. **容量**：单个 endpoint 的 cluster 数由 endpoint template 在运行时推导，
+   DataVersion 按 per-slot vector 保存；不再有 `kMaxClustersPerEndpoint=4`
+   静态上限。新增 cluster 后仍需把 cluster 加到 ZAP endpoint 2。
 8. **验证**：`./scripts/test.sh`、`./scripts/build.sh`、chip-tool 读写/订阅。
 
 ### 8.3 新增属性（现有 cluster）
@@ -556,6 +556,12 @@ private:
 - 断点建议：`ApplicationInit`、`BridgeEndpointManager::AddDevice`、
   `emberAfExternalAttributeReadCallback`、`BridgeApplication::ApplyAdapterUpdate`。
 - 重新配网用新的 `--KVS` 路径。
+- 日志：见 [LOGGING.md](LOGGING.md)。运行日志在 `./logs/log.log`（JSON 行，
+  按 `systemConfig.logReportLevels` 过滤），Debug/Develop 同时输出控制台，
+  `.clang-tidy` 之外的 `DXH_LOG_*` 宏见 `src/platform/Log.h`。
+- MQTT 云通道：见 [MQTT.md](MQTT.md)。`GET /api/status` 的 `host.mqtt`
+  给出 `started/running/connected/subscribed/broker/lastError`；
+  `host.hostControlMode` 是云端下发的控制模式。
 - ASan：`DXH_OUT_DIR=out/asan DXH_GN_ARGS='is_asan=true' ./scripts/build.sh`。
 
 ---

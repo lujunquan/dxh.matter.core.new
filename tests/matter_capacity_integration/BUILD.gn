@@ -1,0 +1,79 @@
+# Copyright (c) 2026 DUWI Matter Bridge Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Real 255-dynamic-endpoint integration harness (host build only; it starts the
+# connectedhomeip stack in-process and is driven by
+# tests/run_matter_capacity_integration.sh). It is NOT part of the default
+# bridge target: build it explicitly with
+#   ./scripts/build.sh dxh-matter-capacity-harness
+# or via the root `capacity_harness` group.
+
+import("//build_overrides/chip.gni")
+
+import("${chip_root}/build/chip/tools.gni")
+
+assert(chip_build_tools)
+
+executable("dxh-matter-capacity-harness") {
+  sources = [
+    "main.cpp",
+    "../../src/bridge/BridgeEndpointManager.cpp",
+    "../../src/bridge/BridgeEndpointManager.h",
+    "../../src/bridge/BridgedAttributeAccess.cpp",
+    "../../src/bridge/BridgedAttributeAccess.h",
+    "../../src/bridge/BridgedDevice.cpp",
+    "../../src/bridge/BridgedDevice.h",
+    "../../src/bridge/EndpointIdAllocator.cpp",
+    "../../src/bridge/EndpointIdAllocator.h",
+    "../../src/bridge/EndpointPublicationJournal.cpp",
+    "../../src/bridge/EndpointPublicationJournal.h",
+    "../../src/bridge/MatterRuntime.cpp",
+    "../../src/bridge/MatterRuntime.h",
+    "../../src/bridge/MatterRuntimeMapping.h",
+    "../../src/bridge/StableId.cpp",
+    "../../src/bridge/StableId.h",
+    "../../src/host/EntityCatalog.cpp",
+    "../../src/host/EntityCatalog.h",
+    "../../src/host/StateStore.cpp",
+    "../../src/host/StateStore.h",
+    "../../src/model/DeviceTypes.h",
+    "../../src/model/EntityTypes.cpp",
+    "../../src/model/EntityTypes.h",
+    "../../src/model/ProfileValidation.cpp",
+    "../../src/model/ProfileValidation.h",
+    "../../src/model/UnitConversions.cpp",
+    "../../src/model/UnitConversions.h",
+  ]
+
+  # Same include root as //src/app: the bridge headers are included as
+  # "bridge/..." / "model/...".
+  include_dirs = [ "../../src" ]
+
+  cflags = [ "-Wconversion" ]
+  # Same compile settings as the bridge executable: the host sources use C++
+  # exceptions / std::to_chars(double), while the SDK default deployment target
+  # is older than libc++'s availability annotation for that overload.
+  cflags_cc = [
+    "-fexceptions",
+    "-funwind-tables",
+    "-fasynchronous-unwind-tables",
+  ]
+  defines = [ "_LIBCPP_DISABLE_AVAILABILITY" ]
+
+  libs = [
+    "pthread",
+    "sqlite3",
+  ]
+
+  deps = [
+    # Same data-model target as //src/app:dxh-matter-bridge (codegen-generated
+    # structures, cluster metadata and the code-driven cluster integrations).
+    "${chip_root}/examples/dxh-matter-core/zap:dxh-bridge-data-model",
+    "${chip_root}/examples/platform/linux:app-main",
+    "${chip_root}/src/app/clusters/basic-information",
+    "${chip_root}/src/app/clusters/bridged-device-basic-information-server",
+    "${chip_root}/src/lib",
+  ]
+
+  output_dir = root_out_dir
+}
