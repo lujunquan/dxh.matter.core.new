@@ -27,6 +27,6 @@
 - `MapDevice/MapGroup` 只填 record-level 可得的字段（name/sourceKey/online/profile/state，
   `availability=kFresh`）；stableUid/hostEpoch/revision 不生成，留给 HostRuntime。
 
-**复跑**：`tests/run_host_tests.sh` [11/24] → `tests/test_state_mapper.cpp` **1293 checks, 0 failure**
+**复跑**：`tests/run_host_tests.sh` [11/32] → `tests/test_state_mapper.cpp` **1293 checks, 0 failure**
 （无 SDK、无 OpenSSL）。编译与运行见 `tests/run_host_tests.sh`；`scripts/test.sh` 尚未接入该 suite。
-**未接 HostRuntime**（mapper 是纯函数；不写 DB/网络）。没有发现实现缺口。
+DeviceStateMapper 已在 HostRuntime 云/LAN/RPS 路径中使用；本套件只验证纯函数语义。

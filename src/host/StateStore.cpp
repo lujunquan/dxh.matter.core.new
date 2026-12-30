@@ -21,6 +21,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "platform/SetupPasscode.h"
+
 namespace dxh::host {
 
 namespace {
@@ -215,34 +217,9 @@ CREATE UNIQUE INDEX endpoint_publication_endpoint_id_unique
     ON endpoint_publication (endpoint_id);
 CREATE UNIQUE INDEX endpoint_publication_unique_id_unique
     ON endpoint_publication (unique_id);
-
-CREATE TABLE session_mark (
-    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
-    host_epoch TEXT NOT NULL,
-    snapshot_revision INTEGER NOT NULL CHECK (snapshot_revision >= 0)
-);
 )SQL";
 
-// Schema version 2: durable old-HomeKit HapId -> stableUid ledger. It is
-// written only by the legacy importer; stableUid keeps a foreign key so the
-// ledger cannot outlive its entity (factory reset deletes it through
-// ON DELETE CASCADE).
-constexpr const char * kLegacyHomeKitImportSchemaSql = R"SQL(
-CREATE TABLE legacy_homekit_import (
-    legacy_kind INTEGER NOT NULL CHECK (legacy_kind IN (1, 2)),
-    legacy_id INTEGER NOT NULL CHECK (legacy_id > 0),
-    stable_uid BLOB NOT NULL
-        CHECK (typeof(stable_uid) = 'blob' AND length(stable_uid) = 16),
-    imported_at TEXT NOT NULL,
-    PRIMARY KEY (legacy_kind, legacy_id),
-    FOREIGN KEY (stable_uid) REFERENCES entity (stable_uid) ON DELETE CASCADE
-);
-
-CREATE INDEX legacy_homekit_import_stable_uid_idx
-    ON legacy_homekit_import (stable_uid);
-)SQL";
-
-// Schema version 3: DUWI cloud binding row + LAN routing metadata on entity
+// Schema version 2: DUWI cloud binding row + LAN routing metadata on entity
 // (owning hostSequence for devices, comma-separated member host sequences for
 // groups).  Existing rows migrate with empty defaults.
 constexpr const char * kBindingAndRoutingMetaSchemaSql = R"SQL(
@@ -260,6 +237,16 @@ CREATE TABLE binding (
 );
 )SQL";
 
+// Schema version 3: the device Matter setup passcode.  One fixed row (id = 1)
+// created on the first start; the bootstrap stores a random passcode there
+// and every later start reuses it, so the pairing PIN never changes.
+constexpr const char * kSetupPinSchemaSql = R"SQL(
+CREATE TABLE setup_pin (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    passcode INTEGER NOT NULL CHECK (passcode BETWEEN 1 AND 99999998)
+);
+)SQL";
+
 struct SchemaMigrationStep
 {
     int version;
@@ -269,8 +256,8 @@ struct SchemaMigrationStep
 
 constexpr SchemaMigrationStep kSchemaMigrationSteps[] = {
     { 1, "initial", kInitialSchemaSql },
-    { 2, "legacy_homekit_import", kLegacyHomeKitImportSchemaSql },
-    { 3, "binding_and_routing_meta", kBindingAndRoutingMetaSchemaSql },
+    { 2, "binding_and_routing_meta", kBindingAndRoutingMetaSchemaSql },
+    { 3, "setup_pin", kSetupPinSchemaSql },
 };
 
 constexpr size_t kSchemaMigrationStepCount = sizeof(kSchemaMigrationSteps) / sizeof(kSchemaMigrationSteps[0]);
@@ -278,8 +265,6 @@ constexpr size_t kSchemaMigrationStepCount = sizeof(kSchemaMigrationSteps) / siz
 constexpr const char * kRequiredIndexNamesSql = "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
                                                 "('entity_source_key_unique', 'endpoint_publication_endpoint_id_unique', "
                                                 "'endpoint_publication_unique_id_unique')";
-
-constexpr const char * kLegacyHomeKitImportIndexName = "legacy_homekit_import_stable_uid_idx";
 
 StateStoreStatus MakeStatus(StateStoreErrorCode code, std::string detail)
 {
@@ -532,12 +517,13 @@ StateStoreStatus ValidateEntityState(const model::EntityState & state)
     {
         return MakeStatus(StateStoreErrorCode::kInvalidArgument, "state.airQuality is not a valid AirQualityLevel");
     }
-    if (state.hvacMode.has_value() && static_cast<uint8_t>(*state.hvacMode) > static_cast<uint8_t>(model::HvacMode::kAuto))
+    if (state.hvacMode.has_value() &&
+        static_cast<uint8_t>(*state.hvacMode) > static_cast<uint8_t>(model::HvacMode::kDry))
     {
         return MakeStatus(StateStoreErrorCode::kInvalidArgument, "state.hvacMode is not a valid HvacMode");
     }
     if (state.ventilationMode.has_value() &&
-        static_cast<uint8_t>(*state.ventilationMode) > static_cast<uint8_t>(model::VentilationMode::kAuto))
+        static_cast<uint8_t>(*state.ventilationMode) > static_cast<uint8_t>(model::VentilationMode::kIndoorLoop))
     {
         return MakeStatus(StateStoreErrorCode::kInvalidArgument, "state.ventilationMode is not a valid VentilationMode");
     }
@@ -1802,7 +1788,7 @@ StateStoreStatus StateStore::ValidateSchemaAtVersion(int version) const
     std::string entityProbe = "SELECT ";
     for (size_t index = 0; index < kEntityColumnCount; ++index)
     {
-        if (version < 3 && index >= static_cast<size_t>(kEntityHostSequence))
+        if (version < 2 && index >= static_cast<size_t>(kEntityHostSequence))
         {
             break;
         }
@@ -1817,17 +1803,16 @@ StateStoreStatus StateStore::ValidateSchemaAtVersion(int version) const
     std::vector<std::string> probes = {
         entityProbe,
         PublicationSelectAllSql(),
-        "SELECT host_epoch, snapshot_revision FROM session_mark LIMIT 0",
     };
     if (version >= 2)
-    {
-        probes.push_back("SELECT legacy_kind, legacy_id, stable_uid, imported_at FROM legacy_homekit_import LIMIT 0");
-    }
-    if (version >= 3)
     {
         probes.push_back(
             "SELECT host_sequence, short_code, house_no, lan_secret_key, host_control_mode, create_time, update_time "
             "FROM binding LIMIT 0");
+    }
+    if (version >= 3)
+    {
+        probes.push_back("SELECT id, passcode FROM setup_pin LIMIT 0");
     }
     for (const std::string & sql : probes)
     {
@@ -1856,21 +1841,6 @@ StateStoreStatus StateStore::ValidateSchemaAtVersion(int version) const
                           "required unique indexes are missing (found " + std::to_string(indexCount) + " of 3)");
     }
 
-    if (version >= 2)
-    {
-        const std::string sql = std::string("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = '") +
-                                kLegacyHomeKitImportIndexName + "'";
-        sqlite3_int64 legacyIndexCount = 0;
-        status                          = ReadScalar(mDb, sql.c_str(), legacyIndexCount);
-        if (!status.ok())
-        {
-            return MakeStatus(StateStoreErrorCode::kSchemaError, "schema validation failed: " + status.detail);
-        }
-        if (legacyIndexCount != 1)
-        {
-            return MakeStatus(StateStoreErrorCode::kSchemaError, "required legacy import index is missing");
-        }
-    }
     return {};
 }
 
@@ -2298,278 +2268,6 @@ StateStoreStatus StateStore::UpdatePublicationActiveRow(const model::StableUid &
 
 namespace {
 
-bool ReadLegacyHomeKitImportRow(sqlite3_stmt * stmt, StoredLegacyHomeKitImport & row)
-{
-    sqlite3_int64 kind = 0;
-    sqlite3_int64 id   = 0;
-    if (!ReadInteger(stmt, 0, kind) || (kind != 1 && kind != 2))
-    {
-        return false;
-    }
-    if (!ReadInteger(stmt, 1, id) || id <= 0)
-    {
-        return false;
-    }
-    row.kind     = static_cast<model::EntityKind>(static_cast<uint8_t>(kind));
-    row.legacyId = static_cast<int64_t>(id);
-    if (!ReadUid(stmt, 2, row.stableUid) || IsZeroUid(row.stableUid))
-    {
-        return false;
-    }
-    return true;
-}
-
-StateStoreStatus ValidateLegacyHomeKitImport(const StoredLegacyHomeKitImport & entry)
-{
-    if (entry.kind != model::EntityKind::kDevice && entry.kind != model::EntityKind::kGroup)
-    {
-        return MakeStatus(StateStoreErrorCode::kInvalidArgument, "legacy HomeKit kind is not device or group");
-    }
-    if (entry.legacyId <= 0)
-    {
-        return MakeStatus(StateStoreErrorCode::kInvalidArgument, "legacy HomeKit HapId must be positive");
-    }
-    if (IsZeroUid(entry.stableUid))
-    {
-        return MakeStatus(StateStoreErrorCode::kInvalidArgument, "legacy HomeKit stableUid must not be all zero");
-    }
-    return {};
-}
-
-} // namespace
-
-StateStoreStatus StateStore::SaveLegacyHomeKitImport(const StoredLegacyHomeKitImport & entry)
-{
-    if (mDb == nullptr)
-    {
-        return NotOpenStatus();
-    }
-    StateStoreStatus validation = ValidateLegacyHomeKitImport(entry);
-    if (!validation.ok())
-    {
-        return validation;
-    }
-
-    // The old HapId -> stableUid mapping is immutable once written. Updating
-    // only the timestamp keeps a retried import idempotent and makes an
-    // accidental rebinding visible instead of silently changing identity.
-    std::optional<StoredLegacyHomeKitImport> existing;
-    StateStoreStatus lookup = LoadLegacyHomeKitImport(entry.kind, entry.legacyId, existing);
-    if (lookup.ok())
-    {
-        if (existing->stableUid != entry.stableUid)
-        {
-            return MakeStatus(StateStoreErrorCode::kInvalidArgument,
-                              "legacy HomeKit HapId is already mapped to a different stableUid");
-        }
-    }
-    else if (lookup.code != StateStoreErrorCode::kNotFound)
-    {
-        return lookup;
-    }
-
-    return RunInTransaction(mDb, [&] {
-        sqlite3_stmt * stmt     = nullptr;
-        StateStoreStatus status = PrepareSql(mDb,
-                                             "INSERT INTO legacy_homekit_import (legacy_kind, legacy_id, stable_uid, "
-                                             "imported_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) "
-                                             "ON CONFLICT(legacy_kind, legacy_id) DO UPDATE SET "
-                                             "imported_at = excluded.imported_at",
-                                             &stmt);
-        if (!status.ok())
-        {
-            return status;
-        }
-        StatementHolder holder(stmt);
-        sqlite3_bind_int64(stmt, 1, static_cast<sqlite3_int64>(entry.kind));
-        sqlite3_bind_int64(stmt, 2, static_cast<sqlite3_int64>(entry.legacyId));
-        sqlite3_bind_blob(stmt, 3, entry.stableUid.data(), static_cast<int>(entry.stableUid.size()), SQLITE_TRANSIENT);
-        const int rc = sqlite3_step(stmt);
-        if (rc != SQLITE_DONE)
-        {
-            return SqliteFailure(mDb, rc);
-        }
-        return status;
-    });
-}
-
-StateStoreStatus StateStore::LoadLegacyHomeKitImport(model::EntityKind kind, int64_t legacyId,
-                                                     std::optional<StoredLegacyHomeKitImport> & out) const
-{
-    out.reset();
-    if (mDb == nullptr)
-    {
-        return NotOpenStatus();
-    }
-    if ((kind != model::EntityKind::kDevice && kind != model::EntityKind::kGroup) || legacyId <= 0)
-    {
-        return MakeStatus(StateStoreErrorCode::kInvalidArgument, "invalid legacy HomeKit import key");
-    }
-
-    sqlite3_stmt * stmt     = nullptr;
-    StateStoreStatus status = PrepareSql(mDb,
-                                         "SELECT legacy_kind, legacy_id, stable_uid FROM legacy_homekit_import "
-                                         "WHERE legacy_kind = ? AND legacy_id = ?",
-                                         &stmt);
-    if (!status.ok())
-    {
-        return status;
-    }
-    StatementHolder holder(stmt);
-    sqlite3_bind_int64(stmt, 1, static_cast<sqlite3_int64>(kind));
-    sqlite3_bind_int64(stmt, 2, static_cast<sqlite3_int64>(legacyId));
-
-    const int rc = sqlite3_step(stmt);
-    if (rc == SQLITE_DONE)
-    {
-        return MakeStatus(StateStoreErrorCode::kNotFound, "no legacy HomeKit import row for this key");
-    }
-    if (rc != SQLITE_ROW)
-    {
-        return SqliteFailure(mDb, rc);
-    }
-
-    StoredLegacyHomeKitImport row;
-    if (!ReadLegacyHomeKitImportRow(stmt, row) || row.kind != kind || row.legacyId != legacyId)
-    {
-        return MakeStatus(StateStoreErrorCode::kCorruptData, "stored legacy HomeKit import row is invalid");
-    }
-    out = row;
-    return {};
-}
-
-StateStoreStatus StateStore::LoadLegacyHomeKitImports(std::vector<StoredLegacyHomeKitImport> & out) const
-{
-    out.clear();
-    if (mDb == nullptr)
-    {
-        return NotOpenStatus();
-    }
-
-    sqlite3_stmt * stmt     = nullptr;
-    StateStoreStatus status = PrepareSql(mDb,
-                                         "SELECT legacy_kind, legacy_id, stable_uid FROM legacy_homekit_import "
-                                         "ORDER BY legacy_kind, legacy_id",
-                                         &stmt);
-    if (!status.ok())
-    {
-        return status;
-    }
-    StatementHolder holder(stmt);
-
-    std::vector<StoredLegacyHomeKitImport> rows;
-    for (;;)
-    {
-        const int rc = sqlite3_step(stmt);
-        if (rc == SQLITE_DONE)
-        {
-            break;
-        }
-        if (rc != SQLITE_ROW)
-        {
-            return SqliteFailure(mDb, rc);
-        }
-        StoredLegacyHomeKitImport row;
-        if (!ReadLegacyHomeKitImportRow(stmt, row))
-        {
-            return MakeStatus(StateStoreErrorCode::kCorruptData, "stored legacy HomeKit import row is invalid");
-        }
-        rows.push_back(row);
-    }
-    out = std::move(rows);
-    return {};
-}
-
-StateStoreStatus StateStore::SaveSessionMark(const StateStoreSessionMark & mark)
-{
-    if (mDb == nullptr)
-    {
-        return NotOpenStatus();
-    }
-    if (mark.snapshotRevision > static_cast<uint64_t>(std::numeric_limits<sqlite3_int64>::max()))
-    {
-        return MakeStatus(StateStoreErrorCode::kInvalidArgument, "snapshotRevision exceeds the SQLite INTEGER range");
-    }
-
-    return RunInTransaction(mDb, [&] {
-        sqlite3_stmt * stmt     = nullptr;
-        StateStoreStatus status = PrepareSql(mDb,
-                                             "INSERT INTO session_mark (id, host_epoch, snapshot_revision) VALUES (1, ?, ?) "
-                                             "ON CONFLICT(id) DO UPDATE SET host_epoch = excluded.host_epoch, "
-                                             "snapshot_revision = excluded.snapshot_revision",
-                                             &stmt);
-        if (!status.ok())
-        {
-            return status;
-        }
-        StatementHolder holder(stmt);
-        sqlite3_bind_text(stmt, 1, mark.hostEpoch.c_str(), static_cast<int>(mark.hostEpoch.size()), SQLITE_TRANSIENT);
-        sqlite3_bind_int64(stmt, 2, static_cast<sqlite3_int64>(mark.snapshotRevision));
-        const int rc = sqlite3_step(stmt);
-        if (rc != SQLITE_DONE)
-        {
-            return SqliteFailure(mDb, rc);
-        }
-        return status;
-    });
-}
-
-StateStoreStatus StateStore::LoadSessionMark(std::optional<StateStoreSessionMark> & out) const
-{
-    out.reset();
-    if (mDb == nullptr)
-    {
-        return NotOpenStatus();
-    }
-
-    sqlite3_stmt * stmt     = nullptr;
-    StateStoreStatus status = PrepareSql(mDb, "SELECT host_epoch, snapshot_revision FROM session_mark WHERE id = 1", &stmt);
-    if (!status.ok())
-    {
-        return status;
-    }
-    StatementHolder holder(stmt);
-
-    const int rc = sqlite3_step(stmt);
-    if (rc == SQLITE_DONE)
-    {
-        return {};
-    }
-    if (rc != SQLITE_ROW)
-    {
-        return SqliteFailure(mDb, rc);
-    }
-
-    StateStoreSessionMark mark;
-    if (!ReadText(stmt, 0, mark.hostEpoch))
-    {
-        return MakeStatus(StateStoreErrorCode::kCorruptData, "stored session mark has no text host_epoch");
-    }
-    if (sqlite3_column_type(stmt, 1) != SQLITE_INTEGER)
-    {
-        return MakeStatus(StateStoreErrorCode::kCorruptData, "stored session mark has no integer snapshot_revision");
-    }
-    const sqlite3_int64 revision = sqlite3_column_int64(stmt, 1);
-    if (revision < 0)
-    {
-        return MakeStatus(StateStoreErrorCode::kCorruptData, "stored session mark has a negative snapshot_revision");
-    }
-    mark.snapshotRevision = static_cast<uint64_t>(revision);
-    out                   = std::move(mark);
-    return {};
-}
-
-StateStoreStatus StateStore::ClearSessionMark()
-{
-    if (mDb == nullptr)
-    {
-        return NotOpenStatus();
-    }
-    return RunInTransaction(mDb, [&] { return ExecSql(mDb, "DELETE FROM session_mark"); });
-}
-
-namespace {
-
 bool IsValidBindingControlMode(const std::string & mode)
 {
     return mode.empty() || mode == "auto" || mode == "lan";
@@ -2713,6 +2411,75 @@ StateStoreStatus StateStore::DeleteAllBindings()
     return RunInTransaction(mDb, [&] { return ExecSql(mDb, "DELETE FROM binding"); });
 }
 
+StateStoreStatus StateStore::SaveSetupPin(uint32_t passcode)
+{
+    if (mDb == nullptr)
+    {
+        return NotOpenStatus();
+    }
+    if (passcode < platform::kSetupPasscodeMinValue || passcode > platform::kSetupPasscodeMaxValue)
+    {
+        return MakeStatus(StateStoreErrorCode::kInvalidArgument, "setup PIN is outside the Matter passcode range");
+    }
+    // Create-once: a plain INSERT, so the fixed id = 1 PRIMARY KEY turns a
+    // second write into kConstraintViolation and the stored PIN never changes.
+    return RunInTransaction(mDb, [&] {
+        sqlite3_stmt * stmt     = nullptr;
+        StateStoreStatus status = PrepareSql(mDb, "INSERT INTO setup_pin (id, passcode) VALUES (1, ?)", &stmt);
+        if (!status.ok())
+        {
+            return status;
+        }
+        StatementHolder holder(stmt);
+        sqlite3_bind_int64(stmt, 1, static_cast<sqlite3_int64>(passcode));
+        const int rc = sqlite3_step(stmt);
+        if (rc != SQLITE_DONE)
+        {
+            return SqliteFailure(mDb, rc);
+        }
+        return status;
+    });
+}
+
+StateStoreStatus StateStore::LoadSetupPin(std::optional<uint32_t> & out) const
+{
+    out.reset();
+    if (mDb == nullptr)
+    {
+        return NotOpenStatus();
+    }
+
+    sqlite3_stmt * stmt     = nullptr;
+    StateStoreStatus status = PrepareSql(mDb, "SELECT passcode FROM setup_pin WHERE id = 1", &stmt);
+    if (!status.ok())
+    {
+        return status;
+    }
+    StatementHolder holder(stmt);
+
+    const int rc = sqlite3_step(stmt);
+    if (rc == SQLITE_DONE)
+    {
+        return MakeStatus(StateStoreErrorCode::kNotFound, "setup PIN has not been created");
+    }
+    if (rc != SQLITE_ROW)
+    {
+        return SqliteFailure(mDb, rc);
+    }
+    if (sqlite3_column_type(stmt, 0) != SQLITE_INTEGER)
+    {
+        return MakeStatus(StateStoreErrorCode::kCorruptData, "stored setup PIN is not an integer");
+    }
+    const sqlite3_int64 passcode = sqlite3_column_int64(stmt, 0);
+    if (passcode < static_cast<sqlite3_int64>(platform::kSetupPasscodeMinValue) ||
+        passcode > static_cast<sqlite3_int64>(platform::kSetupPasscodeMaxValue))
+    {
+        return MakeStatus(StateStoreErrorCode::kCorruptData, "stored setup PIN is outside the Matter passcode range");
+    }
+    out = static_cast<uint32_t>(passcode);
+    return {};
+}
+
 StateStoreStatus StateStore::BeginTransaction()
 {
     if (mDb == nullptr)
@@ -2768,10 +2535,6 @@ StateStoreStatus StateStore::ResetForFactoryReset()
         if (status.ok())
         {
             status = ExecSql(mDb, "DELETE FROM endpoint_publication");
-        }
-        if (status.ok())
-        {
-            status = ExecSql(mDb, "DELETE FROM session_mark");
         }
         return status;
     });

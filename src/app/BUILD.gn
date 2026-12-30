@@ -63,8 +63,6 @@ executable("dxh-matter-bridge") {
     "../host/HostRuntime.h",
     "../host/LanUdpService.cpp",
     "../host/LanUdpService.h",
-    "../host/LegacyHomeKitImport.cpp",
-    "../host/LegacyHomeKitImport.h",
     "../host/MqttCloudService.cpp",
     "../host/MqttCloudService.h",
     "../host/RpsClient.cpp",
@@ -98,6 +96,8 @@ executable("dxh-matter-bridge") {
     "../platform/OtaManifest.h",
     "../platform/SecureRandom.cpp",
     "../platform/SecureRandom.h",
+    "../platform/SetupPasscode.cpp",
+    "../platform/SetupPasscode.h",
     "BridgeApplication.cpp",
     "BridgeApplication.h",
     "HostBridge.cpp",
@@ -106,6 +106,8 @@ executable("dxh-matter-bridge") {
     "LocalAdminHttp.h",
     "MatterAdmin.cpp",
     "MatterAdmin.h",
+    "SetupPasscodeArgs.cpp",
+    "SetupPasscodeArgs.h",
     "main.cpp",
   ]
 

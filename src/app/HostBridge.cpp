@@ -27,7 +27,6 @@
 #include "MatterAdmin.h"
 #include "bridge/BridgeEndpointManager.h"
 #include "bridge/EndpointIdAllocator.h"
-#include "host/LegacyHomeKitImport.h"
 #include "platform/AppConfig.h"
 #include "platform/HostConfig.h"
 #include "platform/Log.h"
@@ -212,10 +211,10 @@ struct HostBridge::PostedApply
 };
 
 HostBridge::HostBridge(host::HostRuntimeOptions options, std::uint16_t adminHttpPort,
-                       std::string legacyHomeKitDbPath, std::shared_ptr<platform::Logger> logger,
+                       std::shared_ptr<platform::Logger> logger,
                        std::optional<platform::LogUploaderOptions> logUploaderOptions) :
     mOptions(std::move(options)),
-    mAdminHttpPort(adminHttpPort), mLegacyHomeKitDbPath(std::move(legacyHomeKitDbPath)),
+    mAdminHttpPort(adminHttpPort),
     mLogger(std::move(logger)), mLogUploaderOptions(std::move(logUploaderOptions))
 {}
 
@@ -254,16 +253,6 @@ std::string HostBridge::AppConfigPath()
         }
     }
     return "/etc/hostconfig/appconfig.yaml";
-}
-
-std::string HostBridge::LegacyHomeKitDbPath()
-{
-    const char * env = std::getenv("DXH_LEGACY_HOMEKIT_DB");
-    if (env != nullptr && env[0] != '\0')
-    {
-        return std::string(env);
-    }
-    return std::string();
 }
 
 std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
@@ -330,8 +319,8 @@ std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
     options.lan = host::LanUdpServiceOptions{};
 
     // Local admin HTTP listens only when systemConfig.httpServiceListenPort
-    // is a usable TCP port.  The bearer token requirement is enforced in
-    // StartAdminHttp(): without DXH_ADMIN_TOKEN no socket is created at all.
+    // is a usable TCP port.  DXH_ADMIN_TOKEN is optional: when set it enables
+    // bearer-token authentication; otherwise the listener runs unauthenticated.
     std::uint16_t adminHttpPort = 0;
     if (appConfig->systemConfig.has_value())
     {
@@ -352,14 +341,7 @@ std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
     ChipLogProgress(AppServer, "HostConfig + AppConfig loaded (appConfig=%s stateStore=%s); starting the real HostRuntime path",
                     appConfigPath.c_str(), options.stateStorePath.c_str());
 
-    const std::string legacyHomeKitDbPath = LegacyHomeKitDbPath();
-    if (!legacyHomeKitDbPath.empty())
-    {
-        ChipLogProgress(AppServer, "Legacy HomeKit auto import enabled from DXH_LEGACY_HOMEKIT_DB=%s",
-                        legacyHomeKitDbPath.c_str());
-    }
-
-    return std::shared_ptr<HostBridge>(new HostBridge(std::move(options), adminHttpPort, legacyHomeKitDbPath,
+    return std::shared_ptr<HostBridge>(new HostBridge(std::move(options), adminHttpPort,
                                                       std::move(logger), std::move(logUploaderOptions)));
 }
 
@@ -830,19 +812,16 @@ bool HostBridge::StartAdminHttp()
                         "Local admin HTTP disabled: AppConfig systemConfig.httpServiceListenPort is not configured");
         return false;
     }
+    // DXH_ADMIN_TOKEN is optional: when set, all admin routes require a
+    // matching Bearer token; when unset/empty the server runs unauthenticated
+    // (matching the dxh.homekit.core baseline).
     const char * token = std::getenv("DXH_ADMIN_TOKEN");
-    if (token == nullptr || token[0] == '\0')
-    {
-        ChipLogError(AppServer,
-                     "Local admin HTTP disabled: DXH_ADMIN_TOKEN is not set; refusing to start an unauthenticated listener");
-        return false;
-    }
 
     LocalAdminHttpOptions options;
-    // Loopback only.  This composition root never overrides the bind address.
-    options.bindAddress    = "127.0.0.1";
+    // Match dxh.homekit.core: listen on all interfaces (":<port>").
+    options.bindAddress    = "0.0.0.0";
     options.port           = mAdminHttpPort;
-    options.bearerToken    = token;
+    options.bearerToken    = (token != nullptr) ? token : "";
     options.serviceVersion = host::ResolveHostVersion();
 
     LocalAdminCallbacks callbacks;
@@ -856,17 +835,18 @@ bool HostBridge::StartAdminHttp()
     callbacks.fabricRemove   = [this](const LocalAdminFabricRemoveRequest & request) { return AdminFabricRemove(request); };
     callbacks.factoryReset   = [this]() { return AdminFactoryReset(); };
 
+    const bool authRequired  = !options.bearerToken.empty();
+    const std::string bindAddress = options.bindAddress;
     auto server = std::make_unique<LocalAdminHttp>(std::move(options), std::move(callbacks));
     if (!server->Start())
     {
-        ChipLogError(AppServer, "Local admin HTTP could not start on 127.0.0.1:%u: %s",
+        ChipLogError(AppServer, "Local admin HTTP could not start on %s:%u: %s", bindAddress.c_str(),
                      static_cast<unsigned>(mAdminHttpPort), server->LastError().c_str());
         return false;
     }
-    ChipLogProgress(AppServer,
-                    "Local admin HTTP listening on 127.0.0.1:%u (bearer authentication required; DXH_ADMIN_TOKEN is "
-                    "never logged)",
-                    static_cast<unsigned>(server->BoundPort()));
+    ChipLogProgress(AppServer, "Local admin HTTP listening on %s:%u (%s)", bindAddress.c_str(),
+                    static_cast<unsigned>(server->BoundPort()),
+                    authRequired ? "bearer authentication required" : "no authentication");
     mAdminHttp = std::move(server);
     return true;
 }
@@ -1406,7 +1386,7 @@ void HostBridge::ThreadMain()
     try
     {
         // Optional OTA boot recovery: runs on the host worker thread, before
-        // the legacy import and HostRuntime::Initialize().  With no gate
+        // HostRuntime::Initialize().  With no gate
         // (DXH_OTA_ROOT unset/empty) this whole block does nothing.
         if (mOtaGate != nullptr)
         {
@@ -1439,46 +1419,6 @@ void HostBridge::ThreadMain()
                 break;
             }
             UpdateAdminOtaStatus();
-        }
-
-        if (!mLegacyHomeKitDbPath.empty())
-        {
-            host::LegacyStableUidFactory stableUidFactory = mOptions.stableUidFactory;
-            if (!stableUidFactory)
-            {
-                stableUidFactory = []() { return platform::GenerateStableUid(); };
-            }
-            host::LegacyHomeKitImportReport legacyReport;
-            const host::StateStoreStatus legacyStatus = host::RunLegacyHomeKitStartupImport(
-                mOptions.stateStorePath, mLegacyHomeKitDbPath, stableUidFactory, legacyReport);
-            if (!legacyStatus.ok())
-            {
-                ChipLogError(AppServer,
-                             "Legacy HomeKit import failed before HostRuntime initialization "
-                             "(DXH_LEGACY_HOMEKIT_DB=%s stateStore=%s): %s (%s); HostRuntime not initialized",
-                             mLegacyHomeKitDbPath.c_str(), mOptions.stateStorePath.c_str(),
-                             host::StateStoreErrorName(legacyStatus.code), legacyStatus.detail.c_str());
-                return;
-            }
-            ChipLogProgress(AppServer,
-                            "Legacy HomeKit import complete: devices rows=%llu imported=%llu linkedExisting=%llu "
-                            "alreadyImported=%llu skippedInvalid=%llu unknownProfile=%llu; groups rows=%llu imported=%llu "
-                            "linkedExisting=%llu alreadyImported=%llu skippedInvalid=%llu unknownProfile=%llu; "
-                            "bindingRows=%llu (counted only, not imported); warnings=%zu",
-                            static_cast<unsigned long long>(legacyReport.deviceRows),
-                            static_cast<unsigned long long>(legacyReport.devicesImported),
-                            static_cast<unsigned long long>(legacyReport.devicesLinkedExisting),
-                            static_cast<unsigned long long>(legacyReport.devicesAlreadyImported),
-                            static_cast<unsigned long long>(legacyReport.devicesSkippedInvalid),
-                            static_cast<unsigned long long>(legacyReport.devicesUnknownProfile),
-                            static_cast<unsigned long long>(legacyReport.groupRows),
-                            static_cast<unsigned long long>(legacyReport.groupsImported),
-                            static_cast<unsigned long long>(legacyReport.groupsLinkedExisting),
-                            static_cast<unsigned long long>(legacyReport.groupsAlreadyImported),
-                            static_cast<unsigned long long>(legacyReport.groupsSkippedInvalid),
-                            static_cast<unsigned long long>(legacyReport.groupsUnknownProfile),
-                            static_cast<unsigned long long>(legacyReport.bindingRows),
-                            legacyReport.warnings.size());
         }
 
         mRuntime = std::make_unique<host::HostRuntime>(mOptions);

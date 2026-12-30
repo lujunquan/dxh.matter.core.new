@@ -130,6 +130,10 @@ std::string BuildOnboardingStatus(chip::CommissioningWindowManager & manager, ch
     }
 
     info.payloadAvailable  = qrOk && manualOk;
+    if (payload.setUpPINCode > 0)
+    {
+        info.setupPin = std::to_string(payload.setUpPINCode);
+    }
     info.discriminator     = payload.discriminator.GetLongValue();
     info.vendorId          = payload.vendorID;
     info.productId         = payload.productID;

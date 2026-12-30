@@ -9,16 +9,38 @@
       "args": [
         "--discriminator",
         "1234",
-        "--passcode",
-        "20202021",
         "--KVS",
         "/tmp/dxh-matter-bridge.kvs",
         "--trace-to",
         "json:/tmp/dxh.trace.json"
       ],
+      "linux": {
+        "args": [
+          "--discriminator",
+          "1234",
+          "--KVS",
+          "/tmp/dxh-matter-bridge.kvs"
+        ]
+      },
       "cwd": "${workspaceFolder}",
       "terminal": "integrated",
       "preLaunchTask": "build (debug)",
+      "stopOnEntry": false
+    },
+    {
+      "name": "Debug dxh-matter-bridge (WSL/Linux, no trace)",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/debug/dxh-matter-bridge",
+      "args": [
+        "--discriminator",
+        "1234",
+        "--KVS",
+        "/tmp/dxh-matter-bridge.kvs"
+      ],
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated",
+      "preLaunchTask": "build (debug, WSL/Linux)",
       "stopOnEntry": false
     },
     {
@@ -29,8 +51,6 @@
       "args": [
         "--discriminator",
         "1234",
-        "--passcode",
-        "20202021",
         "--KVS",
         "/tmp/dxh-matter-bridge.kvs"
       ],
@@ -46,7 +66,37 @@
       "program": "${workspaceFolder}/out/tests/dxh-core-tests",
       "cwd": "${workspaceFolder}",
       "terminal": "integrated",
-      "preLaunchTask": "build core tests",
+      "preLaunchTask": "build core tests only",
+      "stopOnEntry": false
+    },
+    {
+      "name": "Debug domain tests",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/tests/dxh-domain-tests",
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated",
+      "preLaunchTask": "build core tests only",
+      "stopOnEntry": false
+    },
+    {
+      "name": "Debug catalog tests",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/tests/dxh-catalog-tests",
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated",
+      "preLaunchTask": "build core tests only",
+      "stopOnEntry": false
+    },
+    {
+      "name": "Debug event queue tests",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/tests/dxh-event-queue-tests",
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated",
+      "preLaunchTask": "build core tests only",
       "stopOnEntry": false
     }
   ]

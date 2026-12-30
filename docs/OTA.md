@@ -210,8 +210,8 @@ systemd 单元不在本仓库内。
 接线点（`src/app/HostBridge.cpp` / `HostBridge.h`）：
 
 * `Start()`（Matter 线程）只读环境并构造 `OtaBootGate`；构造不碰文件系统。
-* host worker 的 `ThreadMain()` 最开头（legacy import 与
-  `HostRuntime::Initialize()` 之前）调用 `gate.Start()` → `RecoverAtBoot()`：
+* host worker 的 `ThreadMain()` 最开头
+  （`HostRuntime::Initialize()` 之前）调用 `gate.Start()` → `RecoverAtBoot()`：
   - `kNoRelease` / `kBootConfirmed`：清晰日志后正常继续；
   - `kBootTrial`：日志；`HostRuntime::Initialize()` 成功后
     `gate.ReportHostHealthy(now)` 开始计时；`PollHostOnce()` 每次 tick 调

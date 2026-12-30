@@ -9,22 +9,22 @@
  * =================
  *   * Default bind address is 127.0.0.1; only an explicit option may change
  *     it.  There is no wildcard default and no environment variable here.
- *   * A non-empty bearer token is mandatory.  Start() refuses to create a
- *     socket or call bind() when the token is empty (there is deliberately no
- *     unauthenticated mode).  Every route -- including unknown paths -- is
- *     authenticated first with a constant-time comparison of the
- *     "Authorization: Bearer <token>" credential.  Tokens are never logged.
+ *   * A bearer token is optional.  When `bearerToken` is non-empty, every
+ *     route -- including unknown paths -- is authenticated first with a
+ *     constant-time comparison of the "Authorization: Bearer <token>"
+ *     credential, and tokens are never logged.  When `bearerToken` is empty
+ *     the server runs unauthenticated (matching the dxh.homekit.core
+ *     baseline).
  *   * No CORS headers are emitted.  POST bodies must be application/json
- *     (a plain HTML form cannot produce that content type), which plus the
- *     Authorization header requirement keeps browser-originated requests out.
+ *     (a plain HTML form cannot produce that content type).
  *   * Request head/body sizes and the whole request read are bounded
  *     (maxHeaderBytes / maxBodyBytes / ioTimeout).  Transfer-Encoding is
  *     rejected; Content-Length is required to be a plain decimal number.
  *     Every response sends "Connection: close".
  *   * GET/POST only.  The legacy HomeKit PIN route is not implemented and
- *     answers 404.  Fabric removal and Matter factory reset exist only behind
- *     the token and an exact, target-bound confirmation phrase in the JSON
- *     body (see the route list); no other destructive route exists.
+ *     answers 404.  Fabric removal and Matter factory reset require an exact,
+ *     target-bound confirmation phrase in the JSON body (see the route list);
+ *     no other destructive route exists.
  *
  * TRANSPORT / THREADING
  * =====================
@@ -36,7 +36,7 @@
  * (Matter) thread; Stop() wakes the accept thread (and an in-flight request
  * read) through a self-pipe, joins it, and is idempotent.
  *
- * ROUTES (all require the bearer token)
+ * ROUTES (bearer token required only when configured)
  * =====================================
  *   GET  /health                    -> 200 service/version JSON
  *   GET  /api/status                -> 200 host/matter status JSON
@@ -141,6 +141,7 @@ struct LocalAdminOnboardingStatus
     std::uint32_t fabricCount = 0;
     CommissioningWindowState windowState = CommissioningWindowState::kUnknown;
     std::string setupPayload;      ///< "MT:..." base38 QR-code payload
+    std::string setupPin;          ///< decimal Matter setup passcode
     std::string manualPairingCode; ///< decimal manual pairing code
     std::uint16_t discriminator = 0;
     std::uint16_t vendorId = 0;
@@ -301,7 +302,7 @@ struct LocalAdminHttpOptions
     std::string bindAddress = "127.0.0.1";
     /// 0 selects an ephemeral port (BoundPort() reports the real one).
     std::uint16_t port = 0;
-    /// Mandatory.  Empty => Start() fails without creating a socket.
+    /// Optional bearer token.  Empty => unauthenticated mode.
     std::string bearerToken;
     std::string serviceName = "dxh-matter-bridge";
     std::string serviceVersion = "dev";
@@ -320,8 +321,8 @@ public:
     LocalAdminHttp(const LocalAdminHttp &)             = delete;
     LocalAdminHttp & operator=(const LocalAdminHttp &) = delete;
 
-    /// Binds the listen socket and starts the accept thread.  Fails without
-    /// binding when the bearer token is empty.  Idempotent while running.
+    /// Binds the listen socket and starts the accept thread.  Idempotent
+    /// while running.
     bool Start();
     /// Stops the accept thread (wakes a blocked accept / request read) and
     /// closes the listen socket.  Idempotent, safe to call without Start().

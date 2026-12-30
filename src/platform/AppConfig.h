@@ -116,6 +116,12 @@ struct AppConfig
     std::optional<LogHttpClientConfig> logHttpClientConfig;
 };
 
+/// Go baseline (database.go): the SQLite database file is
+/// <duwiSqliteConfig.path>/<duwiSqliteConfig.schema> inside a directory that
+/// is created at startup.  Keep the legacy behavior when `schema` is empty:
+/// `path` is then used verbatim as the database file path.
+std::string ResolveSqliteDatabasePath(const DuwiSqliteConfig & sqliteConfig);
+
 enum class AppConfigLoadError : std::uint8_t
 {
     kNone = 0,

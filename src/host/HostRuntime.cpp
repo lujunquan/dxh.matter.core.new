@@ -495,7 +495,7 @@ HostRuntimeOptions MakeHostRuntimeOptions(const platform::HostConfig & hostConfi
     options.cloud = platform::MakeCloudApiOptions(appConfig, hostConfig);
     if (stateStorePath.empty() && appConfig.duwiSqliteConfig.has_value())
     {
-        stateStorePath = appConfig.duwiSqliteConfig->path;
+        stateStorePath = platform::ResolveSqliteDatabasePath(*appConfig.duwiSqliteConfig);
     }
     options.stateStorePath = std::move(stateStorePath);
     options.hostSequence   = hostConfig.hostSequence;
@@ -643,6 +643,26 @@ HostRuntimeStatus HostRuntime::Initialize()
     if (hostEpoch.empty())
     {
         return MakeError(HostRuntimeErrorCode::kRandomFailed, "could not generate a non-empty hostEpoch");
+    }
+
+    // The Go baseline creates the configured SQLite directory before
+    // opening the database (database.go MakeDir).  Do it here, on the host
+    // worker thread, so a fresh deployment with path "db/" works.
+    {
+        std::error_code ec;
+        const std::filesystem::path dbPath(mOptions.stateStorePath);
+        const std::filesystem::path parent = dbPath.parent_path();
+        if (!parent.empty() && !std::filesystem::is_directory(parent, ec))
+        {
+            ec.clear();
+            std::filesystem::create_directories(parent, ec);
+            if (ec || !std::filesystem::is_directory(parent))
+            {
+                return MakeError(HostRuntimeErrorCode::kStateStoreOpenFailed,
+                                 "cannot create stateStore directory '" + parent.string() + "': " +
+                                     (ec ? ec.message() : "not a directory"));
+            }
+        }
     }
 
     auto store                   = std::make_unique<StateStore>();
@@ -795,6 +815,7 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnce()
     }
     mInProgress = true;
     result      = SynchronizeOnceLocked();
+
     mInProgress = false;
     return result;
 }
@@ -2942,6 +2963,24 @@ HostRuntimeStatus HostRuntime::PersistDirtyLocked()
     return {};
 }
 
+void HostRuntime::NoteUnsupportedTypeLocked(bool isGroup, const std::string & typeNo, const std::string & subTypeNo)
+{
+    const std::string key = (isGroup ? "group:" : "device:") + typeNo + "/" + subTypeNo;
+    if (!mReportedUnsupportedTypes.insert(key).second)
+    {
+        return;
+    }
+    if (isGroup)
+    {
+        DXH_LOG_WARN("unsupported deviceGroupType '%s' skipped (no Matter profile); not published", typeNo.c_str());
+    }
+    else
+    {
+        DXH_LOG_WARN("unsupported deviceTypeNo '%s' subtype '%s' skipped (no Matter profile); not published",
+                     typeNo.c_str(), subTypeNo.c_str());
+    }
+}
+
 void HostRuntime::MarkAllStaleLocked(HostRuntimeSyncResult & result)
 {
     if (mCatalog)
@@ -3106,6 +3145,14 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
         StateMapResult<MappedEntity> mappedDevice = MapDevice(device);
         if (!mappedDevice.ok())
         {
+            if (mappedDevice.error.code == StateMapErrorCode::kUnknownDeviceType)
+            {
+                ++result.stats.devicesSkippedUnsupported;
+                result.warnings.push_back("device[" + std::to_string(index) + "] '" + device.deviceNo + "': " +
+                                          mappedDevice.error.ToString() + " (unsupported, skipped)");
+                NoteUnsupportedTypeLocked(false, device.deviceTypeNo, device.deviceSubTypeNo);
+                continue;
+            }
             result.status.code = HostRuntimeErrorCode::kStateMappingFailed;
             result.status.detail =
                 "device[" + std::to_string(index) + "] '" + device.deviceNo + "': " + mappedDevice.error.ToString();
@@ -3119,6 +3166,15 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
         StateMapResult<MappedEntity> mappedGroup = MapGroup(groupResult.value[index]);
         if (!mappedGroup.ok())
         {
+            if (mappedGroup.error.code == StateMapErrorCode::kUnknownGroupType)
+            {
+                ++result.stats.groupsSkippedUnsupported;
+                result.warnings.push_back("group[" + std::to_string(index) + "] '" +
+                                          groupResult.value[index].deviceGroupNo + "': " +
+                                          mappedGroup.error.ToString() + " (unsupported, skipped)");
+                NoteUnsupportedTypeLocked(true, groupResult.value[index].deviceGroupType, "");
+                continue;
+            }
             result.status.code   = HostRuntimeErrorCode::kStateMappingFailed;
             result.status.detail = "group[" + std::to_string(index) + "] '" + groupResult.value[index].deviceGroupNo +
                 "': " + mappedGroup.error.ToString();
@@ -3461,10 +3517,6 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
     }
     DispatchEvents();
 
-    StateStoreSessionMark mark;
-    mark.hostEpoch          = mCatalog->HostEpoch();
-    mark.snapshotRevision   = mCatalog->SnapshotRevision();
-    result.sessionMarkSaved = mStore->SaveSessionMark(mark).ok();
     result.snapshotRevision = mCatalog->SnapshotRevision();
     return result;
 }

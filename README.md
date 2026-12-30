@@ -129,7 +129,7 @@ git submodule update --init --recursive
 # 正式环境构建（输出到 out/prod）
 DXH_ENV=prod ./scripts/build.sh
 
-# 3) 运行（开发默认值：discriminator 1234 / passcode 20202021）
+# 3) 运行（开发默认值：discriminator 1234；配网 PIN 首次启动随机生成并保存到 SQLite）
 ./scripts/run.sh
 ```
 
@@ -160,7 +160,9 @@ Linux 主机把 target 换成 `linux-x64-chip-tool-clang`。
 ```bash
 CT=third_party/connectedhomeip/out/darwin-arm64-chip-tool-clang/chip-tool
 
-$CT pairing onnetwork 1 20202021
+# 配网 PIN：首次启动时随机生成并持久化在 SQLite 的 setup_pin 表，后续启动保持不变
+# 查看：sqlite3 db/duwi.db "SELECT passcode FROM setup_pin"（或启动时打印的 QR / manual pairing code）
+$CT pairing onnetwork 1 <PIN>
 
 # endpoint 0 的 parts-list 展示真实拓扑（固定 0/1/2 + 动态，最多 255 个活跃；ID 3..0xFFFE）
 $CT descriptor read parts-list 1 0
@@ -200,7 +202,7 @@ $CT bridgeddevicebasicinformation subscribe reachable 1 5 1 10
 
   ```bash
   lldb out/debug/dxh-matter-bridge
-  (lldb) settings set target.run-args --discriminator 1234 --passcode 20202021 --KVS /tmp/dxh.kvs
+  (lldb) settings set target.run-args --discriminator 1234 --KVS /tmp/dxh.kvs
   (lldb) breakpoint set -n ApplicationInit
   (lldb) breakpoint set -r BridgeEndpointManager::AddDevice
   (lldb) breakpoint set -r emberAfExternalAttribute

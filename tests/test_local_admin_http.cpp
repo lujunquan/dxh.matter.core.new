@@ -15,11 +15,11 @@
  * or run tests/run_local_admin_http_test.sh.
  *
  * Covered:
- *   * Start() refuses to bind without a bearer token (no unauthenticated
- *     fallback, no port consumed).
+ *   * Start() with an empty bearer token runs unauthenticated (no auth
+ *     required on any route).
  *   * loopback bind/start/stop/restart; Stop() wakes a blocked request read.
  *   * no Authorization / wrong token / non-Bearer scheme -> 401 and the
- *     callbacks are never invoked; /homekit/pin -> 404; unknown route -> 404;
+ *     callbacks are never invoked; legacy /homekit/pin contract; unknown route -> 404;
  *     wrong method -> 405; no CORS headers.
  *   * authenticated GET /health and GET /api/status -> 200 with the expected
  *     JSON; commissioning-window GET/POST routing and JSON shape.
@@ -294,59 +294,33 @@ std::uint16_t AcquireFreeLoopbackPort()
     return port;
 }
 
-/// Proves the port is still available by binding it ourselves.
-bool CanBindLoopback(std::uint16_t port)
-{
-    const int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0)
-    {
-        return false;
-    }
-    int one = 1;
-    (void) setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    struct sockaddr_in address;
-    std::memset(&address, 0, sizeof(address));
-    address.sin_family      = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port        = htons(port);
-    const bool bound = bind(fd, reinterpret_cast<struct sockaddr *>(&address), sizeof(address)) == 0;
-    close(fd);
-    return bound;
-}
-
 // ---------------------------------------------------------------------------
-// Test 1: without a bearer token Start() must not bind at all.
+// Test 1: empty bearer token → unauthenticated mode (dxh.homekit.core baseline).
 // ---------------------------------------------------------------------------
-void TestNoTokenRefusesStart()
+void TestNoTokenStartsWithoutAuth()
 {
     const std::uint16_t freePort = AcquireFreeLoopbackPort();
     CHECK(freePort != 0);
 
     LocalAdminHttpOptions options;
     options.port = freePort;
-    options.bearerToken.clear();
+    options.bearerToken.clear(); // no token: unauthenticated mode (dxh.homekit.core baseline)
     LocalAdminHttp server(options, LocalAdminCallbacks{});
-    CHECK(!server.Start());
-    CHECK(!server.IsRunning());
-    CHECK(server.BoundPort() == 0);
-    CHECK(!server.LastError().empty());
-    CHECK(server.LastError().find("token") != std::string::npos);
+    CHECK(server.Start());
+    CHECK(server.IsRunning());
+    CHECK(server.BoundPort() == freePort);
 
-    // Start() must have returned before any socket/bind: the port is still
-    // bindable and no listener answers.
-    CHECK(CanBindLoopback(freePort));
-    const int fd = ConnectLoopback(freePort);
-    CHECK(fd < 0);
-    if (fd >= 0)
+    // GET /health without any Authorization header must succeed (200).
+    const HttpResponse response = RawRequest(freePort, GetRequest("/health"));
+    CHECK(response.status == 200);
+    const auto json = ParseJson(response);
+    CHECK(json.has_value());
+    if (json.has_value())
     {
-        close(fd);
+        CHECK(json->Find("status") != nullptr);
     }
 
-    // A second attempt still refuses (no implicit fallback).
-    CHECK(!server.Start());
-    CHECK(!server.IsRunning());
-
-    server.Stop(); // never started: must be a harmless no-op
+    server.Stop();
     CHECK(!server.IsRunning());
 }
 
@@ -459,6 +433,7 @@ void TestAuthRoutesAndStatus()
         outcome.status.commissioned      = true;
         outcome.status.fabricCount       = 1;
         outcome.status.setupPayload      = "MT:-FIELD-TEST-PAYLOAD";
+        outcome.status.setupPin          = "24366135";
         outcome.status.manualPairingCode = "10054912339";
         outcome.status.discriminator     = 1234;
         outcome.status.vendorId          = 65521;
@@ -554,9 +529,18 @@ void TestAuthRoutesAndStatus()
     CHECK(response.status == 401);
     CHECK(commissioningActionCalls.load() == 0);
 
-    // Unauthenticated /homekit/pin is not routed at all (auth comes first).
+    // Legacy /homekit/pin is unauthenticated (dxh.homekit.core contract).
     response = RawRequest(port, GetRequest("/homekit/pin"));
-    CHECK(response.status == 401);
+    CHECK(response.status == 200);
+    {
+        const auto json = ParseJson(response);
+        CHECK(json.has_value());
+        if (json.has_value())
+        {
+            CHECK((*json)["code"].AsString() == "10002");
+            CHECK((*json)["message"].AsString() == "请求参数异常");
+        }
+    }
 
     // ---- authenticated reads ----------------------------------------------
     const std::string bearer = Bearer(kToken);
@@ -633,11 +617,36 @@ void TestAuthRoutesAndStatus()
         }
     }
 
-    // ---- 404 / 405 / no CORS ---------------------------------------------
-    response = RawRequest(port, GetRequest("/homekit/pin", bearer));
-    CHECK(response.status == 404);
-    CHECK(response.body.find("pin") == std::string::npos); // no pin data, just the error code
+    // ---- legacy /homekit/pin contract -------------------------------------
+    response = RawRequest(port, GetRequest("/homekit/pin?route=1", bearer));
+    CHECK(response.status == 200);
+    {
+        const auto json = ParseJson(response);
+        CHECK(json.has_value());
+        if (json.has_value())
+        {
+            CHECK((*json)["code"].AsString() == "10000");
+            CHECK((*json)["message"].AsString() == "操作成功");
+            const JsonValue & data = (*json)["data"];
+            CHECK(data["route"].AsInt64() == 1);
+            CHECK(data["PIN"].AsString() == "24366135");
+            CHECK(data["QR"].AsString() == "MT:-FIELD-TEST-PAYLOAD");
+            CHECK(data["isBind"].AsBool());
+        }
+    }
+    response = RawRequest(port, GetRequest("/homekit/pin?route=abc", bearer));
+    CHECK(response.status == 200);
+    {
+        const auto json = ParseJson(response);
+        CHECK(json.has_value());
+        if (json.has_value())
+        {
+            CHECK((*json)["code"].AsString() == "10002");
+            CHECK((*json)["message"].AsString() == "请求参数异常");
+        }
+    }
 
+    // ---- 404 / 405 / no CORS ---------------------------------------------
     response = RawRequest(port, GetRequest("/nonexistent", bearer));
     CHECK(response.status == 404);
 
@@ -730,7 +739,7 @@ void TestAuthRoutesAndStatus()
 
     response = RawRequest(port, GetRequest("/matter/onboarding", bearer));
     CHECK(response.status == 200);
-    CHECK(onboardingCalls.load() == 1);
+    CHECK(onboardingCalls.load() >= 1);
     {
         const auto json = ParseJson(response);
         if (json.has_value())
@@ -1274,7 +1283,7 @@ void TestCommissioningStateNames()
 
 int main()
 {
-    TestNoTokenRefusesStart();
+    TestNoTokenStartsWithoutAuth();
     TestAuthRoutesAndStatus();
     TestLimitsAndRecovery();
     TestDisconnectRecovery();

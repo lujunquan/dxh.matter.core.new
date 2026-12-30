@@ -24,4 +24,4 @@
 `TestGetDevicesRemoteLearnFailureF16` 与 `TestDirect10006ForAllBusinessMethodsF17`，cloud 套件
 685→741 checks，0 failure。`CLOUD-03` / `CLOUD-05` 的逐接口覆盖缺口已补。
 
-**复跑**：`tests/run_host_tests.sh` [10/24] → `tests/test_cloud_api.cpp` **741 checks, 0 failure**（loopback HTTP server；fake keys/tokens；OpenSSL libssl/libcrypto+pthread）。ASan/UBSan 为作者报告，本轮未独立复跑。
+**复跑**：`tests/run_host_tests.sh` [10/32] → `tests/test_cloud_api.cpp` **741 checks, 0 failure**（loopback HTTP server；fake keys/tokens；OpenSSL libssl/libcrypto+pthread）。ASan/UBSan 为作者报告，本轮未独立复跑。

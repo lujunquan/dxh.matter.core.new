@@ -237,7 +237,8 @@ chip-tool 验证（endpoint 号按上表）：
 CT=third_party/connectedhomeip/out/darwin-arm64-chip-tool-clang/chip-tool
 # Linux 主机: third_party/connectedhomeip/out/linux-x64-chip-tool-clang/chip-tool
 
-$CT pairing onnetwork 1 20202021
+# 配网 PIN：首次启动随机生成并保存到 SQLite setup_pin 表（后续不变）
+$CT pairing onnetwork 1 <PIN>
 $CT descriptor read parts-list 1 0
 $CT descriptor read device-type-list 1 3
 $CT onoff read on-off 1 3

@@ -10,8 +10,15 @@
 #   DXH_ENV=prod scripts/run.sh
 #
 # Development defaults (only used when no argument is given):
-#   --discriminator 1234 --passcode 20202021
+#   --discriminator 1234
 #   --KVS /tmp/dxh-matter-bridge.kvs
+#
+# The Matter setup PIN is NOT a fixed default: on the first start the
+# application draws a random PIN and stores it in the StateStore (SQLite
+# table setup_pin, duwiSqliteConfig in config/appconfig.yaml).  Every later
+# start reuses the stored value, so the pairing PIN never changes.  Pass
+# --passcode <PIN> explicitly to override the stored PIN (for example for an
+# automated chip-tool test).
 
 set -euo pipefail
 
@@ -41,7 +48,6 @@ fi
 if [[ "$#" -eq 0 ]]; then
     set -- \
         --discriminator 1234 \
-        --passcode 20202021 \
         --KVS "${DXH_KVS:-/tmp/dxh-matter-bridge.kvs}"
 fi
 

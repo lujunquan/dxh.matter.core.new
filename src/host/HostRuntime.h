@@ -61,6 +61,14 @@
  * disappeared: an existing record is tombstoned (present=false), never
  * deleted.  Groups have no isUse field and are always included.
  *
+ * An unknown deviceTypeNo/deviceSubTypeNo (no Matter profile in
+ * model::MapDeviceProfile) or an unknown deviceGroupType is recorded as an
+ * unsupported diagnostic (result.warnings + devicesSkippedUnsupported /
+ * groupsSkippedUnsupported counters, logged once per type/subtype) and
+ * skipped; it is never published and does not fail the snapshot.  Mapping
+ * errors of a supported type (wrong type, invalid enum, out of range) still
+ * fail the whole snapshot before any change is applied.
+ *
  * Partial states use model::MergeState semantics through
  * EntityCatalog::ApplyState(): a field that is missing from a later cloud
  * value never clears an existing value and no 0/false is invented.  An empty
@@ -111,8 +119,6 @@
  * calling thread, outside the catalog mutation, and reentrant mutating calls
  * receive kBusy.  The phase-1 outbox is unbounded (the bounded EventQueue and
  * MatterRuntime hand-off belong to Gate 2).  Initialization emits no events.
- * SaveSessionMark is diagnostic: result.sessionMarkSaved says whether it was
- * written; it does not change the outcome of the sync.
  *
  * RPS STATUS PUSH
  * ===============
@@ -352,6 +358,8 @@ struct HostRuntimeSyncStats
     size_t devicesListed         = 0; ///< rows in the device list response (before isUse filter)
     size_t groupsListed          = 0;
     size_t devicesSkippedByIsUse = 0;
+    size_t devicesSkippedUnsupported = 0; ///< unknown deviceTypeNo/subtype (no Matter profile), not published
+    size_t groupsSkippedUnsupported  = 0; ///< unknown deviceGroupType, not published
     size_t created               = 0; ///< new publishable records added to the catalog
     size_t pendingCreated        = 0; ///< new records saved as pending (not publishable)
     size_t publishedPending      = 0; ///< pending records that became publishable this sync
@@ -366,8 +374,8 @@ struct HostRuntimeSyncResult
 {
     HostRuntimeStatus status;
     HostRuntimeSyncStats stats;
-    uint64_t snapshotRevision = 0;     ///< EntityCatalog::SnapshotRevision() after the call
-    bool sessionMarkSaved     = false; ///< diagnostic StateStore::SaveSessionMark succeeded
+    uint64_t snapshotRevision        = 0; ///< EntityCatalog::SnapshotRevision() after the call
+    std::vector<std::string> warnings;    ///< e.g. skipped unsupported device/group types; never parsed
 
     bool ok() const noexcept { return status.ok(); }
     explicit operator bool() const noexcept { return ok(); }
@@ -628,7 +636,10 @@ struct HostRuntimeOptions
 /// (HostConfig k1..k6 + AppConfig duwiApiConfig), using the already existing
 /// platform::MakeCloudApiOptions().  The transport/clock/random seams stay
 /// empty for the caller to inject.  If stateStorePath is empty and
-/// appConfig.duwiSqliteConfig has a path, that path is used.
+/// appConfig.duwiSqliteConfig has a path, it is combined with `schema`
+/// exactly like the Go baseline: <path>/<schema> (when `schema` is empty,
+/// `path` is used verbatim as a file path).  HostRuntime::Initialize()
+/// creates the parent directory before opening the StateStore.
 HostRuntimeOptions MakeHostRuntimeOptions(const platform::HostConfig & hostConfig, const platform::AppConfig & appConfig,
                                           std::string stateStorePath = std::string());
 
@@ -779,7 +790,7 @@ public:
 
     /// Destructive host-state reset for terminal_unbind / terminal_clear
     /// (clearBinding=true) and device_clear (clearBinding=false): deletes
-    /// every entity, endpoint publication and session mark from StateStore,
+    /// every entity and endpoint publication from StateStore,
     /// empties the in-memory catalog (next Snapshot() is an empty complete
     /// view with a bumped revision), clears pending/dirty/outbox state, and
     /// when clearBinding is true also deletes binding rows and resets the
@@ -886,6 +897,7 @@ private:
     HostRuntimeStatus FlushPendingWritesLocked();
     HostRuntimeStatus PersistDirtyLocked();
     void MarkAllStaleLocked(HostRuntimeSyncResult & result);
+    void NoteUnsupportedTypeLocked(bool isGroup, const std::string & typeNo, const std::string & subTypeNo);
     void DispatchEvents();
     void EnqueueRpsEvent(const RpsEvent & event);
     void StopRpsLocked();
@@ -1008,6 +1020,7 @@ private:
     std::string mPersistedLanSecretKey;
     std::map<std::string, std::string> mHostIpBySequence;
     bool mLanLifecycleStarted = false;
+    std::set<std::string> mReportedUnsupportedTypes;
 };
 
 } // namespace dxh::host

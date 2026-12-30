@@ -42,8 +42,9 @@
  *   ac_switch           string      onOff, "on"/"off"; "off" also -> hvacMode
  *                                   kOff
  *   ac_mode             string      hvacMode: hot->kHeat, cold->kCool,
- *                                   auto->kAuto (when ac_switch is "on" or
- *                                   absent; "off" wins)
+ *                                   auto->kAuto, wet->kDry, other non-empty
+ *                                   mode names -> kAuto (when ac_switch is
+ *                                   "on" or absent; "off" wins)
  *   ac_set_temp         number      targetTemperatureCentiC (degC -> *100)
  *   ac_real_temp        number      temperatureCentiC (degC -> *100)
  *   fh_switch           string      onOff and hvacMode: on->kHeat, off->kOff
@@ -51,7 +52,9 @@
  *   fh_real_temp        number      temperatureCentiC
  *   fa_switch           string      onOff, "on"/"off"
  *   fa_work_mode        string      ventilationMode: manual->kManual,
- *                                   auto->kAuto
+ *                                   auto->kAuto, exhaust->kExhaust,
+ *                                   indoor_loop->kIndoorLoop, other non-empty
+ *                                   mode names -> kManual (never fails)
  *   fa_real_temp        number      temperatureCentiC
  *   fa_real_humidity    number      humidityBasisPoints (percent * 100)
  *   temp_value          number      temperatureCentiC (degC -> *100)

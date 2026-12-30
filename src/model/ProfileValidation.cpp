@@ -115,11 +115,12 @@ StateValidationResult ValidateState(ProfileId profile, const EntityState & state
     {
         return OutOfRange("airQuality enum outside 0..5");
     }
-    if (state.hvacMode && static_cast<uint8_t>(*state.hvacMode) > 3)
+    if (state.hvacMode && static_cast<uint8_t>(*state.hvacMode) > static_cast<uint8_t>(HvacMode::kDry))
     {
         return OutOfRange("invalid HVAC mode");
     }
-    if (state.ventilationMode && static_cast<uint8_t>(*state.ventilationMode) > 1)
+    if (state.ventilationMode &&
+        static_cast<uint8_t>(*state.ventilationMode) > static_cast<uint8_t>(VentilationMode::kIndoorLoop))
     {
         return OutOfRange("invalid ventilation mode");
     }

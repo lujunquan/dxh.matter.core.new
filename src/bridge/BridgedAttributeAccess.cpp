@@ -499,6 +499,8 @@ uint8_t ThermostatSystemModeForHvacMode(dxh::model::HvacMode mode)
         return static_cast<uint8_t>(Thermostat::SystemModeEnum::kCool);
     case dxh::model::HvacMode::kHeat:
         return static_cast<uint8_t>(Thermostat::SystemModeEnum::kHeat);
+    case dxh::model::HvacMode::kDry:
+        return static_cast<uint8_t>(Thermostat::SystemModeEnum::kDry);
     }
     return static_cast<uint8_t>(Thermostat::SystemModeEnum::kOff);
 }
@@ -515,6 +517,8 @@ std::optional<dxh::model::HvacMode> HvacModeForThermostatSystemMode(uint8_t mode
         return dxh::model::HvacMode::kCool;
     case static_cast<uint8_t>(Thermostat::SystemModeEnum::kHeat):
         return dxh::model::HvacMode::kHeat;
+    case static_cast<uint8_t>(Thermostat::SystemModeEnum::kDry):
+        return dxh::model::HvacMode::kDry;
     default:
         return std::nullopt;
     }
@@ -602,7 +606,9 @@ Status WriteThermostatAttribute(BridgedThermostat & device, AttributeId attribut
     case SystemMode::Id: {
         const std::optional<dxh::model::HvacMode> mode = HvacModeForThermostatSystemMode(*buffer);
         VerifyOrReturnValue(mode.has_value(), Status::ConstraintError);
-        if (device.IsHeater() && (*mode == dxh::model::HvacMode::kCool || *mode == dxh::model::HvacMode::kAuto))
+        if (device.IsHeater() &&
+            (*mode == dxh::model::HvacMode::kCool || *mode == dxh::model::HvacMode::kAuto ||
+             *mode == dxh::model::HvacMode::kDry))
         {
             return Status::ConstraintError;
         }

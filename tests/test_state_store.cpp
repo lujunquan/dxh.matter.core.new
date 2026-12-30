@@ -41,7 +41,6 @@
 
 #include "bridge/EndpointIdAllocator.h"
 #include "host/EntityCatalog.h"
-#include "host/LegacyHomeKitImport.h"
 #include "host/StateStore.h"
 #include "model/EntityTypes.h"
 
@@ -90,7 +89,6 @@ void CheckError(const dxh::host::StateStoreStatus & status, dxh::host::StateStor
 
 using dxh::host::StateStore;
 using dxh::host::StateStoreErrorCode;
-using dxh::host::StateStoreSessionMark;
 using dxh::host::StateStoreStatus;
 using dxh::host::StoredEndpointPublication;
 using dxh::model::EntityKind;
@@ -379,9 +377,6 @@ void TestEmptyDatabaseMigrationAndPragmas()
     std::vector<StoredEndpointPublication> publications;
     CHECK_OK(store.LoadEndpointPublications(publications));
     CHECK(publications.empty());
-    std::optional<StateStoreSessionMark> mark;
-    CHECK_OK(store.LoadSessionMark(mark));
-    CHECK(!mark.has_value());
     uint64_t count = 999;
     CHECK_OK(store.CountEntities(count));
     CHECK(count == 0);
@@ -404,14 +399,14 @@ void TestEmptyDatabaseMigrationAndPragmas()
     CHECK(raw.db != nullptr);
     CHECK(raw.Scalar("SELECT count(*) FROM schema_migration") == 3);
     CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 1 AND name = 'initial'") == 1);
-    CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 2 AND name = 'legacy_homekit_import'") == 1);
-    CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 3 AND name = 'binding_and_routing_meta'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 2 AND name = 'binding_and_routing_meta'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 3 AND name = 'setup_pin'") == 1);
     CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
-                     "('schema_migration', 'entity', 'endpoint_publication', 'session_mark', 'legacy_homekit_import', "
-                     "'binding')") == 6);
+                     "('schema_migration', 'entity', 'endpoint_publication', "
+                     "'binding', 'setup_pin')") == 5);
     CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
                      "('entity_source_key_unique', 'endpoint_publication_endpoint_id_unique', "
-                     "'endpoint_publication_unique_id_unique', 'legacy_homekit_import_stable_uid_idx')") == 4);
+                     "'endpoint_publication_unique_id_unique')") == 3);
     // WAL is a persistent database property.
     CHECK(raw.Scalar("SELECT count(*) FROM pragma_journal_mode WHERE journal_mode = 'wal'") == 1);
 }
@@ -918,21 +913,17 @@ void TestExplicitTransactionsAndRollback()
     CHECK(count == 3); // a, d, e
 }
 
-void TestReopenPersistenceAndSessionMark()
+void TestReopenPersistence()
 {
     TempFile file;
     EntityRecord record                   = MakeFullRecord(50);
     StoredEndpointPublication publication = MakePublication(50, 3, true);
-    StateStoreSessionMark mark;
-    mark.hostEpoch        = "epoch-first-process";
-    mark.snapshotRevision = 1234567890123ULL;
 
     {
         StateStore store;
         CHECK_OK(store.Open(file.path));
         CHECK_OK(store.SaveEntity(record));
         CHECK_OK(store.SaveEndpointPublication(publication));
-        CHECK_OK(store.SaveSessionMark(mark));
         // Deliberately no Close(): the destructor must close cleanly and the
         // committed WAL data must survive.
     }
@@ -965,39 +956,6 @@ void TestReopenPersistenceAndSessionMark()
     {
         CHECK(SamePublication(publication, *loadedPublication));
     }
-
-    std::optional<StateStoreSessionMark> loadedMark;
-    CHECK_OK(reopened.LoadSessionMark(loadedMark));
-    CHECK(loadedMark.has_value());
-    if (loadedMark.has_value())
-    {
-        CHECK(loadedMark->hostEpoch == mark.hostEpoch);
-        CHECK(loadedMark->snapshotRevision == mark.snapshotRevision);
-    }
-
-    // The mark is diagnostic only and is overwritten by the next flush; it
-    // is never involved in revision ordering.
-    StateStoreSessionMark secondMark;
-    secondMark.hostEpoch        = "epoch-second-process";
-    secondMark.snapshotRevision = 9;
-    CHECK_OK(reopened.SaveSessionMark(secondMark));
-    CHECK_OK(reopened.LoadSessionMark(loadedMark));
-    CHECK(loadedMark.has_value());
-    if (loadedMark.has_value())
-    {
-        CHECK(loadedMark->hostEpoch == "epoch-second-process");
-        CHECK(loadedMark->snapshotRevision == 9);
-    }
-
-    CHECK_OK(reopened.ClearSessionMark());
-    CHECK_OK(reopened.LoadSessionMark(loadedMark));
-    CHECK(!loadedMark.has_value());
-
-    // The entity/publication rows are untouched by the mark operations.
-    CHECK_OK(reopened.LoadEntity(record.stableUid, loadedEntity));
-    CHECK(loadedEntity.has_value());
-    CHECK_OK(reopened.LoadEndpointPublication(publication.stableUid, loadedPublication));
-    CHECK(loadedPublication.has_value());
 
     // Saving the same record under a new session epoch stores the business
     // fields again but not the new epoch/revision.
@@ -1133,7 +1091,6 @@ void TestInvalidArgumentsAndClosedStore()
     std::vector<StoredEndpointPublication> publications;
     std::optional<EntityRecord> entity;
     std::optional<StoredEndpointPublication> publication;
-    std::optional<StateStoreSessionMark> mark;
     uint64_t count          = 0;
     bool walEnabled         = false;
     bool foreignKeysEnabled = false;
@@ -1147,9 +1104,6 @@ void TestInvalidArgumentsAndClosedStore()
     CHECK_ERROR(store.LoadEndpointPublication(Uid(1), publication), StateStoreErrorCode::kNotOpen);
     CHECK_ERROR(store.SaveEndpointPublication(MakePublication(1, 3, true)), StateStoreErrorCode::kNotOpen);
     CHECK_ERROR(store.SetEndpointPublicationActive(Uid(1), true), StateStoreErrorCode::kNotOpen);
-    CHECK_ERROR(store.LoadSessionMark(mark), StateStoreErrorCode::kNotOpen);
-    CHECK_ERROR(store.SaveSessionMark(StateStoreSessionMark{}), StateStoreErrorCode::kNotOpen);
-    CHECK_ERROR(store.ClearSessionMark(), StateStoreErrorCode::kNotOpen);
     CHECK_ERROR(store.BeginTransaction(), StateStoreErrorCode::kNotOpen);
     CHECK_ERROR(store.CommitTransaction(), StateStoreErrorCode::kNotOpen);
     CHECK_ERROR(store.RollbackTransaction(), StateStoreErrorCode::kNotOpen);
@@ -1238,10 +1192,6 @@ void TestFactoryReset()
 
     CHECK_OK(store.SaveEntity(MakeMinimalRecord(80)));
     CHECK_OK(store.SaveEndpointPublication(MakePublication(80, 3, true)));
-    StateStoreSessionMark mark;
-    mark.hostEpoch        = "epoch-pre-reset";
-    mark.snapshotRevision = 5;
-    CHECK_OK(store.SaveSessionMark(mark));
 
     CHECK_OK(store.ResetForFactoryReset());
 
@@ -1251,9 +1201,6 @@ void TestFactoryReset()
     std::vector<StoredEndpointPublication> publications;
     CHECK_OK(store.LoadEndpointPublications(publications));
     CHECK(publications.empty());
-    std::optional<StateStoreSessionMark> loadedMark;
-    CHECK_OK(store.LoadSessionMark(loadedMark));
-    CHECK(!loadedMark.has_value());
     uint64_t count = 99;
     CHECK_OK(store.CountEntities(count));
     CHECK(count == 0);
@@ -1333,21 +1280,19 @@ bool FileExists(const std::string & path)
 }
 
 /// Turns a current (v3) database back into exactly the v1 schema: v2 adds the
-/// legacy ledger table + index + row, v3 adds the binding table + two entity
-/// columns + row.
+/// binding table + two entity columns + row, v3 adds the setup_pin table.
 void DowngradeDatabaseToSchemaV1(const std::string & path)
 {
     RawDatabase raw(path);
     CHECK(raw.db != nullptr);
-    CHECK(raw.Exec("DROP INDEX IF EXISTS legacy_homekit_import_stable_uid_idx") == SQLITE_OK);
-    CHECK(raw.Exec("DROP TABLE IF EXISTS legacy_homekit_import") == SQLITE_OK);
+    CHECK(raw.Exec("DROP TABLE IF EXISTS setup_pin") == SQLITE_OK);
     CHECK(raw.Exec("DROP TABLE IF EXISTS binding") == SQLITE_OK);
     CHECK(raw.Exec("ALTER TABLE entity DROP COLUMN sync_host_sequences") == SQLITE_OK);
     CHECK(raw.Exec("ALTER TABLE entity DROP COLUMN host_sequence") == SQLITE_OK);
     CHECK(raw.Exec("DELETE FROM schema_migration WHERE version >= 2") == SQLITE_OK);
     CHECK(raw.Scalar("SELECT COALESCE(MAX(version), 0) FROM schema_migration") == 1);
-    CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'legacy_homekit_import'") == 0);
     CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'binding'") == 0);
+    CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'setup_pin'") == 0);
 }
 
 void TestSchemaV2MigrationWithBackupAndIdempotence()
@@ -1399,8 +1344,8 @@ void TestSchemaV2MigrationWithBackupAndIdempotence()
         CHECK(backup.db != nullptr);
         CHECK(backup.Scalar("SELECT count(*) FROM schema_migration") == 1);
         CHECK(backup.Scalar("SELECT count(*) FROM schema_migration WHERE version = 1 AND name = 'initial'") == 1);
-        CHECK(backup.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'legacy_homekit_import'") ==
-              0);
+        CHECK(backup.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'binding'") == 0);
+        CHECK(backup.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'setup_pin'") == 0);
         CHECK(backup.Scalar("SELECT count(*) FROM entity") == 1);
         CHECK(backup.Scalar("SELECT count(*) FROM endpoint_publication") == 1);
     }
@@ -1408,10 +1353,10 @@ void TestSchemaV2MigrationWithBackupAndIdempotence()
         RawDatabase raw(file.path);
         CHECK(raw.db != nullptr);
         CHECK(raw.Scalar("SELECT count(*) FROM schema_migration") == 3);
-        CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 2 AND name = 'legacy_homekit_import'") == 1);
-    CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 3 AND name = 'binding_and_routing_meta'") == 1);
-        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'legacy_homekit_import'") ==
-              1);
+        CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 2 AND name = 'binding_and_routing_meta'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 3 AND name = 'setup_pin'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'binding'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'setup_pin'") == 1);
     }
 
     // Already at the current version: no migration and no new backup. Remove
@@ -1465,9 +1410,7 @@ void TestSchemaV2MigrationFailureRollsBackAndRetries()
         RawDatabase raw(file.path);
         CHECK(raw.Scalar("SELECT count(*) FROM schema_migration") == 1);
         CHECK(raw.Scalar("SELECT COALESCE(MAX(version), 0) FROM schema_migration") == 1);
-        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'legacy_homekit_import'") == 0);
-        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND "
-                         "name = 'legacy_homekit_import_stable_uid_idx'") == 0);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'binding'") == 0);
         CHECK(raw.Scalar("SELECT count(*) FROM entity") == 1);
         CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'block_v2_insert'") == 1);
         CHECK(raw.Exec("DROP TRIGGER block_v2_insert") == SQLITE_OK);
@@ -1519,8 +1462,7 @@ void TestSchemaMigrationPreflightAndBackupFailure()
         {
             RawDatabase raw(file.path);
             CHECK(raw.Scalar("SELECT COALESCE(MAX(version), 0) FROM schema_migration") == 1);
-            CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'legacy_homekit_import'") ==
-                  0);
+            CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'binding'") == 0);
             CHECK(raw.Scalar("SELECT count(*) FROM entity") == 1);
         }
         CHECK(::rmdir(backupPath.c_str()) == 0);
@@ -1590,881 +1532,146 @@ void TestSchemaMigrationVersionSequenceValidation()
     CHECK(!store2.IsOpen());
 }
 
-// --- legacy HomeKit SQLite database import -----------------------------------
-
-std::string SqlTextLiteral(const std::string & value)
+void TestSetupPinPersistence()
 {
-    std::string text = "'";
-    for (const char ch : value)
+    TempFile file;
     {
-        if (ch == '\'')
+        StateStore store;
+        CHECK_OK(store.Open(file.path));
+        std::optional<uint32_t> pin;
+        pin = 42; // stale value must be reset by a non-kOk result
+        CHECK_ERROR(store.LoadSetupPin(pin), StateStoreErrorCode::kNotFound);
+        CHECK(!pin.has_value());
+
+        // Out-of-range values are rejected and nothing is stored.
+        CHECK_ERROR(store.SaveSetupPin(0), StateStoreErrorCode::kInvalidArgument);
+        CHECK_ERROR(store.SaveSetupPin(99999999), StateStoreErrorCode::kInvalidArgument);
+        CHECK_ERROR(store.LoadSetupPin(pin), StateStoreErrorCode::kNotFound);
+
+        CHECK_OK(store.SaveSetupPin(42042042));
+        CHECK_OK(store.LoadSetupPin(pin));
+        CHECK(pin.has_value());
+        if (pin.has_value())
         {
-            text += "''";
+            CHECK(*pin == 42042042);
         }
-        else
+
+        // Create-once: a second write is rejected and the stored PIN is kept.
+        CHECK_ERROR(store.SaveSetupPin(13572468), StateStoreErrorCode::kConstraintViolation);
+        CHECK_OK(store.LoadSetupPin(pin));
+        CHECK(pin.has_value());
+        if (pin.has_value())
         {
-            text.push_back(ch);
+            CHECK(*pin == 42042042);
         }
+        CHECK_OK(store.Close());
     }
-    text.push_back('\'');
-    return text;
+
+    // The PIN survives closing and reopening the database.
+    {
+        StateStore store;
+        CHECK_OK(store.Open(file.path));
+        std::optional<uint32_t> pin;
+        CHECK_OK(store.LoadSetupPin(pin));
+        CHECK(pin.has_value());
+        if (pin.has_value())
+        {
+            CHECK(*pin == 42042042);
+        }
+
+        // A factory reset clears entities/publications but keeps the PIN:
+        // it is device identity like the printed QR code.
+        CHECK_OK(store.SaveEntity(MakeMinimalRecord(200)));
+        CHECK_OK(store.ResetForFactoryReset());
+        pin.reset();
+        CHECK_OK(store.LoadSetupPin(pin));
+        CHECK(pin.has_value());
+        if (pin.has_value())
+        {
+            CHECK(*pin == 42042042);
+        }
+        CHECK_OK(store.Close());
+    }
+
+    // A closed store reports kNotOpen and still resets the output.
+    {
+        StateStore closed;
+        std::optional<uint32_t> pin;
+        pin = 42;
+        CHECK_ERROR(closed.LoadSetupPin(pin), StateStoreErrorCode::kNotOpen);
+        CHECK(!pin.has_value());
+        CHECK_ERROR(closed.SaveSetupPin(42042042), StateStoreErrorCode::kNotOpen);
+    }
 }
 
-/// Creates the old Go HomeKit schema exactly as GORM AutoMigrate leaves it
-/// (varchar columns are stored as TEXT; only the column names/types matter
-/// for SQLite). The device table is always present; the group and binding
-/// tables can be omitted to mirror an older or interrupted baseline DB.
-void CreateLegacyHomeKitDatabase(const std::string & path, bool withGroupTable, bool withBindingTable)
+/// Turns a current (v3) database back into exactly the v2 schema (drops the
+/// setup_pin table added by v3).
+void DowngradeDatabaseToSchemaV2(const std::string & path)
 {
     RawDatabase raw(path);
     CHECK(raw.db != nullptr);
-    CHECK(raw.Exec("CREATE TABLE t_hapdevice ("
-                   "HapId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,"
-                   "DeviceNo TEXT NOT NULL, DeviceName TEXT, DeviceTypeNo TEXT NOT NULL,"
-                   "DeviceSubTypeNo TEXT NOT NULL, HostSequence TEXT NOT NULL,"
-                   "TerminalSequence TEXT NOT NULL, RouteNum INTEGER NOT NULL, IsOnline INTEGER NOT NULL,"
-                   "HouseNo TEXT NOT NULL, RoomNo TEXT, Value TEXT, CreateTime TEXT NOT NULL,"
-                   "UpdateTime TEXT NOT NULL)") == SQLITE_OK);
-    if (withGroupTable)
-    {
-        CHECK(raw.Exec("CREATE TABLE t_hapdevicegroup ("
-                       "HapId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,"
-                       "DeviceGroupNo TEXT NOT NULL, DeviceGroupName TEXT, DeviceGroupType TEXT NOT NULL,"
-                       "IsOnline INTEGER NOT NULL, HouseNo TEXT NOT NULL, RoomNo TEXT, Value TEXT,"
-                       "HostSequence TEXT, CreateTime TEXT NOT NULL, UpdateTime TEXT NOT NULL)") == SQLITE_OK);
-    }
-    if (withBindingTable)
-    {
-        CHECK(raw.Exec("CREATE TABLE t_binding ("
-                       "TerminalSequence TEXT NOT NULL PRIMARY KEY, ShortCode TEXT NOT NULL, HouseNo TEXT NOT NULL,"
-                       "LanSecretKey TEXT, PinNo TEXT, HostControlMode TEXT, createTime TEXT NOT NULL,"
-                       "UpdateTime TEXT NOT NULL)") == SQLITE_OK);
-    }
+    CHECK(raw.Exec("DROP TABLE IF EXISTS setup_pin") == SQLITE_OK);
+    CHECK(raw.Exec("DELETE FROM schema_migration WHERE version >= 3") == SQLITE_OK);
+    CHECK(raw.Scalar("SELECT COALESCE(MAX(version), 0) FROM schema_migration") == 2);
+    CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'setup_pin'") == 0);
 }
 
-void InsertLegacyDevice(RawDatabase & raw, int hapId, const std::string & deviceNo, const std::string & name,
-                        const std::string & typeNo, const std::string & subTypeNo, const std::string & terminal,
-                        int routeNum, int isOnline, const std::string & houseNo)
-{
-    const std::string sql =
-        "INSERT INTO t_hapdevice (HapId, DeviceNo, DeviceName, DeviceTypeNo, DeviceSubTypeNo, HostSequence, "
-        "TerminalSequence, RouteNum, IsOnline, HouseNo, RoomNo, Value, CreateTime, UpdateTime) VALUES (" +
-        std::to_string(hapId) + ", " + SqlTextLiteral(deviceNo) + ", " + SqlTextLiteral(name) + ", " +
-        SqlTextLiteral(typeNo) + ", " + SqlTextLiteral(subTypeNo) + ", " + SqlTextLiteral("host-seq") + ", " +
-        SqlTextLiteral(terminal) + ", " + std::to_string(routeNum) + ", " + std::to_string(isOnline) + ", " +
-        SqlTextLiteral(houseNo) + ", " + SqlTextLiteral("room-1") + ", " + SqlTextLiteral("{}") + ", " +
-        SqlTextLiteral("2025-01-01 00:00:00") + ", " + SqlTextLiteral("2025-01-01 00:00:00") + ")";
-    CHECK(raw.Exec(sql) == SQLITE_OK);
-}
-
-void InsertLegacyGroup(RawDatabase & raw, int hapId, const std::string & groupNo, const std::string & name,
-                       const std::string & groupType, int isOnline, const std::string & houseNo)
-{
-    const std::string sql =
-        "INSERT INTO t_hapdevicegroup (HapId, DeviceGroupNo, DeviceGroupName, DeviceGroupType, IsOnline, HouseNo, "
-        "RoomNo, Value, HostSequence, CreateTime, UpdateTime) VALUES (" +
-        std::to_string(hapId) + ", " + SqlTextLiteral(groupNo) + ", " + SqlTextLiteral(name) + ", " +
-        SqlTextLiteral(groupType) + ", " + std::to_string(isOnline) + ", " + SqlTextLiteral(houseNo) + ", " +
-        SqlTextLiteral("room-1") + ", " + SqlTextLiteral("{}") + ", " + SqlTextLiteral("host-seq") + ", " +
-        SqlTextLiteral("2025-01-01 00:00:00") + ", " + SqlTextLiteral("2025-01-01 00:00:00") + ")";
-    CHECK(raw.Exec(sql) == SQLITE_OK);
-}
-
-void InsertLegacyBinding(RawDatabase & raw)
-{
-    CHECK(raw.Exec("INSERT INTO t_binding (TerminalSequence, ShortCode, HouseNo, LanSecretKey, PinNo, HostControlMode, "
-                   "createTime, UpdateTime) VALUES ('term-bind', '12345678', 'house-1', 'lan-secret', '66773602', "
-                   "'auto', '2025-01-01 00:00:00', '2025-01-01 00:00:00')") == SQLITE_OK);
-}
-
-dxh::model::SourceKey MakeDeviceSourceKey(const std::string & houseNo, const std::string & terminal, uint32_t routeNum,
-                                          const std::string & deviceNo)
-{
-    dxh::model::SourceKey key;
-    key.kind             = EntityKind::kDevice;
-    key.houseNo          = houseNo;
-    key.terminalSequence = terminal;
-    key.routeNum         = routeNum;
-    key.objectNo         = deviceNo;
-    return key;
-}
-
-dxh::model::SourceKey MakeGroupSourceKey(const std::string & houseNo, const std::string & groupNo)
-{
-    dxh::model::SourceKey key;
-    key.kind    = EntityKind::kGroup;
-    key.houseNo = houseNo;
-    key.objectNo = groupNo;
-    return key;
-}
-
-void TestLegacyHomeKitImportImportsDevicesAndGroups()
-{
-    TempFile legacy;
-    CreateLegacyHomeKitDatabase(legacy.path, true, true);
-    {
-        RawDatabase raw(legacy.path);
-        InsertLegacyDevice(raw, 1, "dev-lamp", "Legacy Lamp", "1-001", "1-001-001", "term-1", 1, 1, "house-1");
-        InsertLegacyDevice(raw, 2, "dev-temp", "Legacy Temp", "7-001", "7-001-001", "term-1", 2, 0, "house-1");
-        InsertLegacyDevice(raw, 3, "dev-rgb", "Legacy RGB", "3-004", "3-004-001", "term-1", 3, 1, "house-1");
-        InsertLegacyGroup(raw, 10, "group-1", "Legacy Group", "FA", 1, "house-1");
-        InsertLegacyGroup(raw, 11, "group-2", "Legacy Light Group", "Light", 0, "house-1");
-        InsertLegacyBinding(raw);
-        // Old raw state JSON that must NOT be imported as a fresh reading.
-        CHECK(raw.Exec("UPDATE t_hapdevice SET Value = '{\"switch\":\"on\",\"online\":true}' WHERE HapId = 1") ==
-              SQLITE_OK);
-    }
-
-    TempFile storeFile;
-    StateStore store;
-    CHECK_OK(store.Open(storeFile.path));
-    if (!store.IsOpen())
-    {
-        return;
-    }
-
-    dxh::host::LegacyHomeKitImportOptions options;
-    int generated = 0;
-    options.stableUidFactory = [&generated]() -> std::optional<StableUid> {
-        ++generated;
-        if (generated > 250)
-        {
-            return std::nullopt;
-        }
-        return Uid(static_cast<uint8_t>(generated));
-    };
-
-    dxh::host::LegacyHomeKitImportReport report;
-    CHECK_OK(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, options, report));
-    CHECK(report.deviceRows == 3);
-    CHECK(report.groupRows == 2);
-    CHECK(report.bindingRows == 1);
-    CHECK(report.groupTablePresent);
-    CHECK(report.bindingTablePresent);
-    CHECK(report.devicesImported == 3);
-    CHECK(report.groupsImported == 2);
-    CHECK(report.devicesUnknownProfile == 0);
-    CHECK(report.groupsUnknownProfile == 0);
-    CHECK(report.devicesSkippedInvalid == 0);
-    CHECK(report.groupsSkippedInvalid == 0);
-    CHECK(report.devicesAlreadyImported == 0);
-    CHECK(report.devicesLinkedExisting == 0);
-    CHECK(generated == 5);
-    CHECK(report.warnings.empty());
-
-    std::optional<EntityRecord> lamp;
-    const dxh::model::SourceKey lampKey = MakeDeviceSourceKey("house-1", "term-1", 1, "dev-lamp");
-    CHECK_OK(store.LoadEntityBySourceKey(lampKey, lamp));
-    CHECK(lamp.has_value());
-    if (lamp.has_value())
-    {
-        CHECK(lamp->stableUid == Uid(1));
-        CHECK(lamp->kind == EntityKind::kDevice);
-        CHECK(lamp->name == "Legacy Lamp");
-        CHECK(lamp->profile == ProfileId::kOnOffLight);
-        CHECK(lamp->profileRevision == 1);
-        CHECK(lamp->online == OnlineState::kUnknown);
-        CHECK(lamp->availability == dxh::model::Availability::kStale);
-        CHECK(lamp->present);
-        CHECK(lamp->sourceTypeNo == "1-001");
-        CHECK(lamp->sourceSubTypeNo == "1-001-001");
-        CHECK(lamp->model.empty());
-        CHECK(lamp->firmware.empty());
-        CHECK(lamp->hostEpoch.empty());
-        CHECK(lamp->revision == 0);
-        // Neither the old Value JSON nor the old online bit was imported.
-        CHECK(lamp->state == dxh::model::EntityState{});
-    }
-
-    std::optional<EntityRecord> lightGroup;
-    const dxh::model::SourceKey groupKey = MakeGroupSourceKey("house-1", "group-1");
-    CHECK_OK(store.LoadEntityBySourceKey(groupKey, lightGroup));
-    CHECK(lightGroup.has_value());
-    if (lightGroup.has_value())
-    {
-        CHECK(lightGroup->stableUid == Uid(4));
-        CHECK(lightGroup->kind == EntityKind::kGroup);
-        CHECK(lightGroup->name == "Legacy Group");
-        CHECK(lightGroup->profile == ProfileId::kOnOffGroup);
-        CHECK(lightGroup->profileRevision == 1);
-        CHECK(lightGroup->online == OnlineState::kUnknown);
-        CHECK(lightGroup->availability == dxh::model::Availability::kStale);
-        CHECK(lightGroup->sourceTypeNo == "FA");
-        CHECK(lightGroup->sourceSubTypeNo.empty());
-        CHECK(lightGroup->sourceKey == groupKey);
-        CHECK(lightGroup->state == dxh::model::EntityState{});
-    }
-
-    std::optional<dxh::host::StoredLegacyHomeKitImport> mapping;
-    CHECK_OK(store.LoadLegacyHomeKitImport(EntityKind::kDevice, 1, mapping));
-    CHECK(mapping.has_value());
-    if (mapping.has_value())
-    {
-        CHECK(mapping->stableUid == Uid(1));
-    }
-    CHECK_OK(store.LoadLegacyHomeKitImport(EntityKind::kGroup, 10, mapping));
-    CHECK(mapping.has_value());
-    if (mapping.has_value())
-    {
-        CHECK(mapping->stableUid == Uid(4));
-    }
-    std::vector<dxh::host::StoredLegacyHomeKitImport> ledger;
-    CHECK_OK(store.LoadLegacyHomeKitImports(ledger));
-    CHECK(ledger.size() == 5);
-
-    // The old database is opened read-only: no new tables, rows, or schema.
-    {
-        RawDatabase raw(legacy.path);
-        CHECK(raw.Scalar("SELECT count(*) FROM t_hapdevice") == 3);
-        CHECK(raw.Scalar("SELECT count(*) FROM t_hapdevicegroup") == 2);
-        CHECK(raw.Scalar("SELECT count(*) FROM t_binding") == 1);
-        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
-                         "('entity', 'schema_migration', 'legacy_homekit_import')") == 0);
-        CHECK(raw.Scalar("SELECT count(*) FROM t_hapdevice WHERE HapId = 1 AND Value LIKE '%switch%'") == 1);
-    }
-
-    // A second run is a pure no-op: same five stableUids, no new UID generation.
-    dxh::host::LegacyHomeKitImportReport again;
-    CHECK_OK(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, options, again));
-    CHECK(again.deviceRows == 3);
-    CHECK(again.groupRows == 2);
-    CHECK(again.devicesImported == 0);
-    CHECK(again.groupsImported == 0);
-    CHECK(again.devicesAlreadyImported == 3);
-    CHECK(again.groupsAlreadyImported == 2);
-    CHECK(again.devicesLinkedExisting == 0);
-    CHECK(generated == 5);
-    std::vector<EntityRecord> entities;
-    CHECK_OK(store.LoadEntities(entities));
-    CHECK(entities.size() == 5);
-    CHECK_OK(store.LoadEntityBySourceKey(lampKey, lamp));
-    CHECK(lamp.has_value());
-    if (lamp.has_value())
-    {
-        CHECK(lamp->stableUid == Uid(1));
-    }
-
-    // Factory reset deletes the entities and, through ON DELETE CASCADE, the
-    // legacy ledger: the reset really discards all endpointId/identity history.
-    CHECK_OK(store.ResetForFactoryReset());
-    CHECK_OK(store.LoadLegacyHomeKitImports(ledger));
-    CHECK(ledger.empty());
-    CHECK_ERROR(store.LoadEntityBySourceKey(lampKey, lamp), StateStoreErrorCode::kNotFound);
-    CHECK(!lamp.has_value());
-    CHECK_OK(store.Close());
-}
-
-void TestLegacyHomeKitImportLinksExistingSourceKey()
-{
-    TempFile legacy;
-    CreateLegacyHomeKitDatabase(legacy.path, false, false);
-    {
-        RawDatabase raw(legacy.path);
-        InsertLegacyDevice(raw, 21, "dev-existing", "Old Name", "3-004", "3-004-001", "term-9", 9, 1, "house-9");
-    }
-
-    TempFile storeFile;
-    StateStore store;
-    CHECK_OK(store.Open(storeFile.path));
-
-    EntityRecord existing                         = MakeMinimalRecord(150);
-    existing.sourceKey.kind                       = EntityKind::kDevice;
-    existing.sourceKey.houseNo                    = "house-9";
-    existing.sourceKey.terminalSequence           = "term-9";
-    existing.sourceKey.routeNum                   = 9;
-    existing.sourceKey.objectNo                   = "dev-existing";
-    existing.name                                 = "New Cloud Name";
-    existing.profile                              = ProfileId::kColorLight;
-    existing.profileRevision                      = 9;
-    existing.online                               = OnlineState::kOnline;
-    existing.availability                         = dxh::model::Availability::kFresh;
-    existing.state.onOff                          = true;
-    CHECK_OK(store.SaveEntity(existing));
-
-    dxh::host::LegacyHomeKitImportOptions options;
-    int generated = 0;
-    options.stableUidFactory = [&generated]() -> std::optional<StableUid> {
-        ++generated;
-        return Uid(static_cast<uint8_t>(generated + 40));
-    };
-
-    dxh::host::LegacyHomeKitImportReport report;
-    CHECK_OK(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, options, report));
-    CHECK(report.deviceRows == 1);
-    CHECK(report.devicesImported == 0);
-    CHECK(report.devicesLinkedExisting == 1);
-    CHECK(report.devicesAlreadyImported == 0);
-    CHECK(generated == 0);
-
-    std::optional<EntityRecord> loaded;
-    CHECK_OK(store.LoadEntity(Uid(150), loaded));
-    CHECK(loaded.has_value());
-    if (loaded.has_value())
-    {
-        CHECK(SameRecord(WithoutSessionFields(existing), *loaded));
-    }
-    std::optional<dxh::host::StoredLegacyHomeKitImport> mapping;
-    CHECK_OK(store.LoadLegacyHomeKitImport(EntityKind::kDevice, 21, mapping));
-    CHECK(mapping.has_value());
-    if (mapping.has_value())
-    {
-        CHECK(mapping->stableUid == Uid(150));
-    }
-    uint64_t count = 0;
-    CHECK_OK(store.CountEntities(count));
-    CHECK(count == 1);
-
-    // Re-import: now the ledger exists, so the row is merely already-imported.
-    dxh::host::LegacyHomeKitImportReport again;
-    CHECK_OK(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, options, again));
-    CHECK(again.devicesAlreadyImported == 1);
-    CHECK(again.devicesLinkedExisting == 0);
-    CHECK(again.devicesImported == 0);
-    CHECK(generated == 0);
-    CHECK_OK(store.Close());
-}
-
-void TestLegacyHomeKitImportUnknownProfileAndMissingGroupTable()
-{
-    {
-        TempFile legacy;
-        CreateLegacyHomeKitDatabase(legacy.path, false, false);
-        {
-            RawDatabase raw(legacy.path);
-            InsertLegacyDevice(raw, 31, "dev-unknown", "Unknown Thing", "99-999", "99-999-001", "term-3", 3, 1,
-                               "house-3");
-        }
-
-        TempFile storeFile;
-        StateStore store;
-        CHECK_OK(store.Open(storeFile.path));
-        dxh::host::LegacyHomeKitImportOptions options;
-        options.stableUidFactory = []() -> std::optional<StableUid> { return Uid(33); };
-
-        dxh::host::LegacyHomeKitImportReport report;
-        CHECK_OK(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, options, report));
-        CHECK(!report.groupTablePresent);
-        CHECK(!report.bindingTablePresent);
-        CHECK(report.groupRows == 0);
-        CHECK(report.bindingRows == 0);
-        CHECK(report.deviceRows == 1);
-        CHECK(report.devicesImported == 1);
-        CHECK(report.devicesUnknownProfile == 1);
-        CHECK(!report.warnings.empty());
-
-        std::optional<EntityRecord> entity;
-        CHECK_OK(store.LoadEntityBySourceKey(MakeDeviceSourceKey("house-3", "term-3", 3, "dev-unknown"), entity));
-        CHECK(entity.has_value());
-        if (entity.has_value())
-        {
-            CHECK(entity->profile == ProfileId::kUnknown);
-            CHECK(entity->availability == dxh::model::Availability::kStale);
-            CHECK(entity->online == OnlineState::kUnknown);
-            CHECK(entity->state == dxh::model::EntityState{});
-            CHECK(entity->present);
-        }
-        CHECK_OK(store.Close());
-    }
-
-    {
-        TempFile legacy;
-        CreateLegacyHomeKitDatabase(legacy.path, true, false);
-        {
-            RawDatabase raw(legacy.path);
-            InsertLegacyGroup(raw, 41, "group-unknown", "Unknown Group", "NOPE", 1, "house-4");
-        }
-        TempFile storeFile;
-        StateStore store;
-        CHECK_OK(store.Open(storeFile.path));
-        dxh::host::LegacyHomeKitImportOptions options;
-        options.stableUidFactory = []() -> std::optional<StableUid> { return Uid(43); };
-        dxh::host::LegacyHomeKitImportReport report;
-        CHECK_OK(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, options, report));
-        CHECK(report.groupTablePresent);
-        CHECK(report.groupRows == 1);
-        CHECK(report.groupsImported == 1);
-        CHECK(report.groupsUnknownProfile == 1);
-        std::optional<EntityRecord> group;
-        CHECK_OK(store.LoadEntityBySourceKey(MakeGroupSourceKey("house-4", "group-unknown"), group));
-        CHECK(group.has_value());
-        if (group.has_value())
-        {
-            CHECK(group->profile == ProfileId::kUnknown);
-            CHECK(group->kind == EntityKind::kGroup);
-        }
-        CHECK_OK(store.Close());
-    }
-}
-
-void TestLegacyHomeKitImportInvalidRowsAndStrictMode()
-{
-    TempFile legacy;
-    CreateLegacyHomeKitDatabase(legacy.path, false, false);
-    {
-        RawDatabase raw(legacy.path);
-        InsertLegacyDevice(raw, 51, "dev-good", "Good", "1-001", "1-001-001", "term-5", 5, 1, "house-5");
-        InsertLegacyDevice(raw, 52, "dev-bad", "Bad", "1-001", "1-001-001", "term-5", -1, 1, "house-5");
-    }
-
-    TempFile storeFile;
-    StateStore store;
-    CHECK_OK(store.Open(storeFile.path));
-    dxh::host::LegacyHomeKitImportOptions options;
-    options.stableUidFactory = []() -> std::optional<StableUid> { return Uid(55); };
-    dxh::host::LegacyHomeKitImportReport report;
-    CHECK_OK(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, options, report));
-    CHECK(report.deviceRows == 2);
-    CHECK(report.devicesImported == 1);
-    CHECK(report.devicesSkippedInvalid == 1);
-    CHECK(!report.warnings.empty());
-    uint64_t count = 0;
-    CHECK_OK(store.CountEntities(count));
-    CHECK(count == 1);
-    std::vector<dxh::host::StoredLegacyHomeKitImport> ledger;
-    CHECK_OK(store.LoadLegacyHomeKitImports(ledger));
-    CHECK(ledger.size() == 1);
-
-    // Strict mode: the malformed row fails the whole import and leaves no
-    // partial entity or ledger row behind.
-    TempFile strictFile;
-    StateStore strict;
-    CHECK_OK(strict.Open(strictFile.path));
-    dxh::host::LegacyHomeKitImportOptions strictOptions = options;
-    strictOptions.skipInvalidRows                         = false;
-    dxh::host::LegacyHomeKitImportReport strictReport;
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(strict, legacy.path, strictOptions, strictReport),
-                StateStoreErrorCode::kCorruptData);
-    CHECK_OK(strict.CountEntities(count));
-    CHECK(count == 0);
-    CHECK_OK(strict.LoadLegacyHomeKitImports(ledger));
-    CHECK(ledger.empty());
-    CHECK(!strict.InTransaction());
-    CHECK_OK(strict.Close());
-    CHECK_OK(store.Close());
-}
-
-void TestLegacyHomeKitImportRollsBackOnUidFailureAndRetries()
-{
-    TempFile legacy;
-    CreateLegacyHomeKitDatabase(legacy.path, false, false);
-    {
-        RawDatabase raw(legacy.path);
-        InsertLegacyDevice(raw, 61, "dev-a", "A", "1-001", "1-001-001", "term-6", 6, 1, "house-6");
-        InsertLegacyDevice(raw, 62, "dev-b", "B", "1-001", "1-001-001", "term-6", 7, 1, "house-6");
-    }
-
-    TempFile storeFile;
-    StateStore store;
-    CHECK_OK(store.Open(storeFile.path));
-    int calls = 0;
-    dxh::host::LegacyHomeKitImportOptions failingOptions;
-    failingOptions.stableUidFactory = [&calls]() -> std::optional<StableUid> {
-        ++calls;
-        if (calls == 1)
-        {
-            return Uid(61);
-        }
-        return std::nullopt;
-    };
-
-    dxh::host::LegacyHomeKitImportReport report;
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, failingOptions, report),
-                StateStoreErrorCode::kUidGenerationFailed);
-    uint64_t count = 99;
-    CHECK_OK(store.CountEntities(count));
-    CHECK(count == 0);
-    std::vector<dxh::host::StoredLegacyHomeKitImport> ledger;
-    CHECK_OK(store.LoadLegacyHomeKitImports(ledger));
-    CHECK(ledger.empty());
-    CHECK(!store.InTransaction());
-
-    int generated = 70;
-    dxh::host::LegacyHomeKitImportOptions retryOptions;
-    retryOptions.stableUidFactory = [&generated]() -> std::optional<StableUid> {
-        ++generated;
-        return Uid(static_cast<uint8_t>(generated));
-    };
-    dxh::host::LegacyHomeKitImportReport retryReport;
-    CHECK_OK(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, retryOptions, retryReport));
-    CHECK(retryReport.devicesImported == 2);
-    CHECK_OK(store.CountEntities(count));
-    CHECK(count == 2);
-    CHECK_OK(store.LoadLegacyHomeKitImports(ledger));
-    CHECK(ledger.size() == 2);
-    CHECK_OK(store.Close());
-}
-
-void TestLegacyHomeKitImportDuplicateSourceKeysShareOneEntity()
-{
-    TempFile legacy;
-    CreateLegacyHomeKitDatabase(legacy.path, false, false);
-    {
-        RawDatabase raw(legacy.path);
-        InsertLegacyDevice(raw, 91, "dev-dup", "First", "1-001", "1-001-001", "term-9", 9, 1, "house-9");
-        InsertLegacyDevice(raw, 92, "dev-dup", "Second", "1-001", "1-001-001", "term-9", 9, 1, "house-9");
-    }
-    TempFile storeFile;
-    StateStore store;
-    CHECK_OK(store.Open(storeFile.path));
-    int generated = 0;
-    dxh::host::LegacyHomeKitImportOptions options;
-    options.stableUidFactory = [&generated]() -> std::optional<StableUid> {
-        ++generated;
-        return Uid(91);
-    };
-    dxh::host::LegacyHomeKitImportReport report;
-    CHECK_OK(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, options, report));
-    CHECK(report.deviceRows == 2);
-    CHECK(report.devicesImported == 1);
-    CHECK(report.devicesLinkedExisting == 1);
-    CHECK(generated == 1);
-    uint64_t count = 0;
-    CHECK_OK(store.CountEntities(count));
-    CHECK(count == 1);
-    std::optional<dxh::host::StoredLegacyHomeKitImport> first;
-    std::optional<dxh::host::StoredLegacyHomeKitImport> second;
-    CHECK_OK(store.LoadLegacyHomeKitImport(EntityKind::kDevice, 91, first));
-    CHECK_OK(store.LoadLegacyHomeKitImport(EntityKind::kDevice, 92, second));
-    CHECK(first.has_value());
-    CHECK(second.has_value());
-    if (first.has_value() && second.has_value())
-    {
-        CHECK(first->stableUid == second->stableUid);
-        CHECK(first->stableUid == Uid(91));
-    }
-    CHECK_OK(store.Close());
-}
-
-void TestLegacyHomeKitImportGuardsAndErrors()
-{
-    dxh::host::LegacyHomeKitImportOptions options;
-    options.stableUidFactory = []() -> std::optional<StableUid> { return Uid(81); };
-    dxh::host::LegacyHomeKitImportReport report;
-
-    StateStore closed;
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(closed, "/tmp/does-not-matter", options, report),
-                StateStoreErrorCode::kNotOpen);
-
-    TempFile legacy;
-    CreateLegacyHomeKitDatabase(legacy.path, false, false);
-    {
-        RawDatabase raw(legacy.path);
-        InsertLegacyDevice(raw, 81, "dev-guard", "Guard", "1-001", "1-001-001", "term-8", 8, 1, "house-8");
-    }
-
-    TempFile storeFile;
-    StateStore store;
-    CHECK_OK(store.Open(storeFile.path));
-
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(store, "", options, report),
-                StateStoreErrorCode::kInvalidArgument);
-    dxh::host::LegacyHomeKitImportOptions noFactory;
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, noFactory, report),
-                StateStoreErrorCode::kInvalidArgument);
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(store, storeFile.path, options, report),
-                StateStoreErrorCode::kInvalidArgument);
-
-    CHECK_OK(store.BeginTransaction());
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(store, legacy.path, options, report),
-                StateStoreErrorCode::kTransactionError);
-    CHECK_OK(store.RollbackTransaction());
-
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(store, "/this/path/does/not/exist/legacy.db", options, report),
-                StateStoreErrorCode::kOpenFailed);
-
-    TempFile garbage;
-    {
-        std::FILE * rawFile = std::fopen(garbage.path.c_str(), "wb");
-        CHECK(rawFile != nullptr);
-        if (rawFile != nullptr)
-        {
-            std::fputs("this is definitely not sqlite", rawFile);
-            std::fclose(rawFile);
-        }
-    }
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(store, garbage.path, options, report),
-                StateStoreErrorCode::kSchemaError);
-
-    TempFile unrelated;
-    {
-        RawDatabase raw(unrelated.path);
-        CHECK(raw.Exec("CREATE TABLE unrelated (x INTEGER)") == SQLITE_OK);
-    }
-    CHECK_ERROR(dxh::host::ImportLegacyHomeKitDatabase(store, unrelated.path, options, report),
-                StateStoreErrorCode::kSchemaError);
-
-    uint64_t count = 99;
-    CHECK_OK(store.CountEntities(count));
-    CHECK(count == 0);
-    CHECK_OK(store.Close());
-}
-
-void TestLegacyImportLedgerAndSourceKeyLookup()
+void TestSchemaV3SetupPinMigration()
 {
     TempFile file;
-    StateStore store;
-    CHECK_OK(store.Open(file.path));
-
-    EntityRecord record = MakeMinimalRecord(170);
-    CHECK_OK(store.SaveEntity(record));
-
-    std::optional<EntityRecord> byKey;
-    CHECK_OK(store.LoadEntityBySourceKey(record.sourceKey, byKey));
-    CHECK(byKey.has_value());
-    if (byKey.has_value())
-    {
-        CHECK(SameRecord(WithoutSessionFields(record), *byKey));
-    }
-
-    dxh::model::SourceKey missing = record.sourceKey;
-    missing.objectNo               = "object-absent";
-    byKey                          = record;
-    CHECK_ERROR(store.LoadEntityBySourceKey(missing, byKey), StateStoreErrorCode::kNotFound);
-    CHECK(!byKey.has_value());
-
-    dxh::model::SourceKey badKind = record.sourceKey;
-    badKind.kind                  = static_cast<EntityKind>(9);
-    CHECK_ERROR(store.LoadEntityBySourceKey(badKind, byKey), StateStoreErrorCode::kInvalidArgument);
-
-    dxh::host::StoredLegacyHomeKitImport entry;
-    entry.kind      = EntityKind::kDevice;
-    entry.legacyId  = 77;
-    entry.stableUid = Uid(200);
-    CHECK_ERROR(store.SaveLegacyHomeKitImport(entry), StateStoreErrorCode::kConstraintViolation);
-
-    entry.stableUid = record.stableUid;
-    CHECK_OK(store.SaveLegacyHomeKitImport(entry));
-    std::optional<dxh::host::StoredLegacyHomeKitImport> ledger;
-    CHECK_OK(store.LoadLegacyHomeKitImport(EntityKind::kDevice, 77, ledger));
-    CHECK(ledger.has_value());
-    if (ledger.has_value())
-    {
-        CHECK(ledger->kind == EntityKind::kDevice);
-        CHECK(ledger->legacyId == 77);
-        CHECK(ledger->stableUid == record.stableUid);
-    }
-
-    ledger = entry;
-    CHECK_ERROR(store.LoadLegacyHomeKitImport(EntityKind::kDevice, 78, ledger), StateStoreErrorCode::kNotFound);
-    CHECK(!ledger.has_value());
-    CHECK_ERROR(store.LoadLegacyHomeKitImport(EntityKind::kGroup, 77, ledger), StateStoreErrorCode::kNotFound);
-    ledger = entry;
-    CHECK_ERROR(store.LoadLegacyHomeKitImport(EntityKind::kDevice, 0, ledger), StateStoreErrorCode::kInvalidArgument);
-
-    dxh::host::StoredLegacyHomeKitImport rebind = entry;
-    rebind.stableUid                            = Uid(201);
-    CHECK_ERROR(store.SaveLegacyHomeKitImport(rebind), StateStoreErrorCode::kInvalidArgument);
-    dxh::host::StoredLegacyHomeKitImport invalid = entry;
-    invalid.legacyId                             = 0;
-    CHECK_ERROR(store.SaveLegacyHomeKitImport(invalid), StateStoreErrorCode::kInvalidArgument);
-    invalid            = entry;
-    invalid.stableUid  = StableUid{};
-    CHECK_ERROR(store.SaveLegacyHomeKitImport(invalid), StateStoreErrorCode::kInvalidArgument);
-    invalid            = entry;
-    invalid.kind       = static_cast<EntityKind>(9);
-    CHECK_ERROR(store.SaveLegacyHomeKitImport(invalid), StateStoreErrorCode::kInvalidArgument);
-    CHECK_OK(store.SaveLegacyHomeKitImport(entry)); // idempotent resave
-
-    std::vector<dxh::host::StoredLegacyHomeKitImport> ledgerRows;
-    CHECK_OK(store.LoadLegacyHomeKitImports(ledgerRows));
-    CHECK(ledgerRows.size() == 1);
-
-    // Factory reset deletes the entity; the FK cascade removes its ledger row.
-    CHECK_OK(store.ResetForFactoryReset());
-    CHECK_OK(store.LoadLegacyHomeKitImports(ledgerRows));
-    CHECK(ledgerRows.empty());
-    CHECK_ERROR(store.LoadLegacyHomeKitImport(EntityKind::kDevice, 77, ledger), StateStoreErrorCode::kNotFound);
-    CHECK(!ledger.has_value());
-    CHECK_OK(store.Close());
-}
-
-void TestLegacyHomeKitStartupImportHelper()
-{
-    // Absent env / empty legacy path: explicit no-op. It must not open or
-    // create the StateStore file and must not call the stableUid factory.
-    {
-        TempFile untouchedStore;
-        std::remove(untouchedStore.path.c_str());
-        std::remove((untouchedStore.path + "-wal").c_str());
-        std::remove((untouchedStore.path + "-shm").c_str());
-        bool called = false;
-        dxh::host::LegacyStableUidFactory factory = [&called]() -> std::optional<StableUid> {
-            called = true;
-            return Uid(1);
-        };
-        dxh::host::LegacyHomeKitImportReport report;
-        CHECK_OK(dxh::host::RunLegacyHomeKitStartupImport(untouchedStore.path, "", factory, report));
-        CHECK(!called);
-        CHECK(!FileExists(untouchedStore.path));
-        CHECK(report.deviceRows == 0);
-        CHECK(report.devicesImported == 0);
-    }
-
-    TempFile legacy;
-    CreateLegacyHomeKitDatabase(legacy.path, false, false);
-    {
-        RawDatabase raw(legacy.path);
-        InsertLegacyDevice(raw, 101, "dev-auto", "Auto Imported", "1-001", "1-001-001", "term-auto", 1, 1,
-                           "house-auto");
-    }
-
-    TempFile stateFile;
-    int generated = 0;
-    dxh::host::LegacyStableUidFactory factory = [&generated]() -> std::optional<StableUid> {
-        ++generated;
-        return Uid(static_cast<uint8_t>(60 + generated));
-    };
-    dxh::host::LegacyHomeKitImportReport report;
-    CHECK_OK(dxh::host::RunLegacyHomeKitStartupImport(stateFile.path, legacy.path, factory, report));
-    CHECK(report.deviceRows == 1);
-    CHECK(report.devicesImported == 1);
-    CHECK(generated == 1);
-
-    const dxh::model::SourceKey key = MakeDeviceSourceKey("house-auto", "term-auto", 1, "dev-auto");
+    const std::string backupPath = StateStore::MigrationBackupPath(file.path, 2);
+    std::remove(backupPath.c_str());
     {
         StateStore store;
-        CHECK_OK(store.Open(stateFile.path));
+        CHECK_OK(store.Open(file.path));
+        dxh::host::StoredBinding binding;
+        binding.hostSequence    = "seq-v2";
+        binding.shortCode       = "123456";
+        binding.houseNo         = "house-v2";
+        binding.lanSecretKey    = "lan-secret";
+        binding.hostControlMode = "auto";
+        binding.createTime      = "2026-01-01 00:00:00";
+        binding.updateTime      = "2026-01-01 00:00:00";
+        CHECK_OK(store.SaveBinding(binding));
+        CHECK_OK(store.Close());
+    }
+    DowngradeDatabaseToSchemaV2(file.path);
+
+    {
+        StateStore store;
+        CHECK_OK(store.Open(file.path));
         CHECK(store.SchemaVersion() == StateStore::kSchemaVersion);
-        std::optional<EntityRecord> entity;
-        CHECK_OK(store.LoadEntityBySourceKey(key, entity));
-        CHECK(entity.has_value());
-        if (entity.has_value())
+        CHECK(store.SchemaVersion() == 3);
+        CHECK(store.LastMigrationBackupPath() == backupPath);
+        CHECK(FileExists(backupPath));
+
+        // A migrated v2 database has no setup PIN until the bootstrap creates it.
+        std::optional<uint32_t> pin;
+        CHECK_ERROR(store.LoadSetupPin(pin), StateStoreErrorCode::kNotFound);
+        CHECK_OK(store.SaveSetupPin(12341234));
+
+        // v2 binding data survives the upgrade.
+        std::optional<dxh::host::StoredBinding> loaded;
+        CHECK_OK(store.LoadBinding("seq-v2", loaded));
+        CHECK(loaded.has_value());
+        if (loaded.has_value())
         {
-            CHECK(entity->stableUid == Uid(61));
-            CHECK(entity->name == "Auto Imported");
-            CHECK(entity->availability == dxh::model::Availability::kStale);
-            CHECK(entity->online == OnlineState::kUnknown);
-            CHECK(entity->state == dxh::model::EntityState{});
+            CHECK(loaded->houseNo == "house-v2");
+            CHECK(loaded->hostControlMode == "auto");
         }
-        std::optional<dxh::host::StoredLegacyHomeKitImport> mapping;
-        CHECK_OK(store.LoadLegacyHomeKitImport(EntityKind::kDevice, 101, mapping));
-        CHECK(mapping.has_value());
-        if (mapping.has_value())
-        {
-            CHECK(mapping->stableUid == Uid(61));
-        }
-        uint64_t count = 0;
-        CHECK_OK(store.CountEntities(count));
-        CHECK(count == 1);
         CHECK_OK(store.Close());
     }
 
-    // Re-running through the same hook hits the v2 StateStore and the ledger:
-    // no new UID is generated and the entity is not duplicated.
-    dxh::host::LegacyHomeKitImportReport again;
-    CHECK_OK(dxh::host::RunLegacyHomeKitStartupImport(stateFile.path, legacy.path, factory, again));
-    CHECK(again.devicesAlreadyImported == 1);
-    CHECK(again.devicesImported == 0);
-    CHECK(generated == 1);
-
-    // Missing legacy file: clear failure and nothing imported into the new
-    // StateStore that the hook opened first.
+    // The pre-migration backup is a v2 snapshot without the v3 table.
     {
-        TempFile freshState;
-        dxh::host::LegacyHomeKitImportReport missingReport;
-        CHECK_ERROR(dxh::host::RunLegacyHomeKitStartupImport(freshState.path,
-                                                             "/this/path/does/not/exist/legacy.db", factory,
-                                                             missingReport),
-                    StateStoreErrorCode::kOpenFailed);
-        StateStore probe;
-        CHECK_OK(probe.Open(freshState.path));
-        uint64_t count = 99;
-        CHECK_OK(probe.CountEntities(count));
-        CHECK(count == 0);
-        CHECK_OK(probe.Close());
+        RawDatabase backup(backupPath);
+        CHECK(backup.db != nullptr);
+        CHECK(backup.Scalar("SELECT count(*) FROM schema_migration") == 2);
+        CHECK(backup.Scalar("SELECT count(*) FROM schema_migration WHERE version = 3") == 0);
+        CHECK(backup.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'setup_pin'") == 0);
+        CHECK(backup.Scalar("SELECT count(*) FROM binding") == 1);
     }
-
-    // A legacy path that is actually a v2 StateStore has no t_hapdevice:
-    // reject it instead of silently pretending the import succeeded.
-    {
-        TempFile otherState;
-        {
-            StateStore other;
-            CHECK_OK(other.Open(otherState.path));
-            CHECK_OK(other.Close());
-        }
-        TempFile freshState;
-        dxh::host::LegacyHomeKitImportReport wrongSchemaReport;
-        CHECK_ERROR(dxh::host::RunLegacyHomeKitStartupImport(freshState.path, otherState.path, factory,
-                                                             wrongSchemaReport),
-                    StateStoreErrorCode::kSchemaError);
-    }
-
-    // legacy path == stateStore path is rejected (no self-import).
-    {
-        dxh::host::LegacyHomeKitImportReport sameFileReport;
-        CHECK_ERROR(dxh::host::RunLegacyHomeKitStartupImport(stateFile.path, stateFile.path, factory, sameFileReport),
-                    StateStoreErrorCode::kInvalidArgument);
-        StateStore probe;
-        CHECK_OK(probe.Open(stateFile.path));
-        uint64_t count = 0;
-        CHECK_OK(probe.CountEntities(count));
-        CHECK(count == 1);
-        CHECK_OK(probe.Close());
-    }
-
-    // Missing factory and empty stateStorePath are invalid arguments.
-    {
-        TempFile freshState;
-        dxh::host::LegacyHomeKitImportReport noFactoryReport;
-        dxh::host::LegacyStableUidFactory noFactory;
-        CHECK_ERROR(dxh::host::RunLegacyHomeKitStartupImport(freshState.path, legacy.path, noFactory, noFactoryReport),
-                    StateStoreErrorCode::kInvalidArgument);
-        dxh::host::LegacyHomeKitImportReport noStateReport;
-        CHECK_ERROR(dxh::host::RunLegacyHomeKitStartupImport("", legacy.path, factory, noStateReport),
-                    StateStoreErrorCode::kInvalidArgument);
-    }
-
-    // Through the same startup hook a v1 StateStore is migrated (with its
-    // backup) by the helper's Open before the legacy import runs; the
-    // pre-existing entity survives and the imported one is added.
-    {
-        TempFile legacy2;
-        CreateLegacyHomeKitDatabase(legacy2.path, false, false);
-        {
-            RawDatabase raw(legacy2.path);
-            InsertLegacyDevice(raw, 111, "dev-v1", "From V1 Store", "1-001", "1-001-001", "term-v1", 1, 1,
-                               "house-v1");
-        }
-        TempFile stateV1;
-        {
-            StateStore seed;
-            CHECK_OK(seed.Open(stateV1.path));
-            CHECK_OK(seed.SaveEntity(MakeMinimalRecord(200)));
-            CHECK_OK(seed.Close());
-        }
-        DowngradeDatabaseToSchemaV1(stateV1.path);
-        const std::string backupPath = StateStore::MigrationBackupPath(stateV1.path, 1);
-        std::remove(backupPath.c_str());
-
-        int generated2 = 0;
-        dxh::host::LegacyStableUidFactory factory2 = [&generated2]() -> std::optional<StableUid> {
-            ++generated2;
-            return Uid(static_cast<uint8_t>(210 + generated2));
-        };
-        dxh::host::LegacyHomeKitImportReport report2;
-        CHECK_OK(dxh::host::RunLegacyHomeKitStartupImport(stateV1.path, legacy2.path, factory2, report2));
-        CHECK(report2.devicesImported == 1);
-        CHECK(generated2 == 1);
-        CHECK(FileExists(backupPath));
-        {
-            StateStore upgraded;
-            CHECK_OK(upgraded.Open(stateV1.path));
-            CHECK(upgraded.SchemaVersion() == StateStore::kSchemaVersion);
-            uint64_t count = 0;
-            CHECK_OK(upgraded.CountEntities(count));
-            CHECK(count == 2);
-            std::optional<EntityRecord> imported;
-            CHECK_OK(upgraded.LoadEntityBySourceKey(MakeDeviceSourceKey("house-v1", "term-v1", 1, "dev-v1"), imported));
-            CHECK(imported.has_value());
-            if (imported.has_value())
-            {
-                CHECK(imported->stableUid == Uid(211));
-            }
-            CHECK_OK(upgraded.Close());
-        }
-        std::remove(backupPath.c_str());
-    }
+    std::remove(backupPath.c_str());
 }
 
 } // namespace
@@ -2478,7 +1685,7 @@ int main()
     TestSnapshotOrdering();
     TestEndpointPublicationUniquenessAndRecovery();
     TestExplicitTransactionsAndRollback();
-    TestReopenPersistenceAndSessionMark();
+    TestReopenPersistence();
     TestSchemaErrorsAndCorruption();
     TestInvalidArgumentsAndClosedStore();
     TestFactoryReset();
@@ -2487,15 +1694,8 @@ int main()
     TestSchemaV2MigrationFailureRollsBackAndRetries();
     TestSchemaMigrationPreflightAndBackupFailure();
     TestSchemaMigrationVersionSequenceValidation();
-    TestLegacyHomeKitImportImportsDevicesAndGroups();
-    TestLegacyHomeKitImportLinksExistingSourceKey();
-    TestLegacyHomeKitImportUnknownProfileAndMissingGroupTable();
-    TestLegacyHomeKitImportInvalidRowsAndStrictMode();
-    TestLegacyHomeKitImportRollsBackOnUidFailureAndRetries();
-    TestLegacyHomeKitImportDuplicateSourceKeysShareOneEntity();
-    TestLegacyHomeKitImportGuardsAndErrors();
-    TestLegacyImportLedgerAndSourceKeyLookup();
-    TestLegacyHomeKitStartupImportHelper();
+    TestSetupPinPersistence();
+    TestSchemaV3SetupPinMigration();
 
     std::printf("%d checks, %d failure(s)\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;

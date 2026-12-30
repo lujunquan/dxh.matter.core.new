@@ -865,6 +865,9 @@ void TestThermostatGoldens()
     request.hvacMode = HvacMode::kAuto;
     EXPECT_COMMANDS(BuildDeviceCommands(ProfileId::kThermostat, request),
                     R"([{"code":"ac_switch","value":"on"},{"code":"ac_mode","value":"auto"}])");
+    request.hvacMode = HvacMode::kDry;
+    EXPECT_COMMANDS(BuildDeviceCommands(ProfileId::kThermostat, request),
+                    R"([{"code":"ac_switch","value":"on"},{"code":"ac_mode","value":"wet"}])");
 
     // onOff alone is the plain ac_switch write (no ac_mode).
     request       = DeviceCommandRequest{};
@@ -972,6 +975,10 @@ void TestVentilationGoldens()
     EXPECT_COMMANDS(BuildDeviceCommands(ProfileId::kVentilation, request), R"([{"code":"fa_work_mode","value":"manual"}])");
     request.ventilationMode = VentilationMode::kAuto;
     EXPECT_COMMANDS(BuildDeviceCommands(ProfileId::kVentilation, request), R"([{"code":"fa_work_mode","value":"auto"}])");
+    request.ventilationMode = VentilationMode::kExhaust;
+    EXPECT_COMMANDS(BuildDeviceCommands(ProfileId::kVentilation, request), R"([{"code":"fa_work_mode","value":"exhaust"}])");
+    request.ventilationMode = VentilationMode::kIndoorLoop;
+    EXPECT_COMMANDS(BuildDeviceCommands(ProfileId::kVentilation, request), R"([{"code":"fa_work_mode","value":"indoor_loop"}])");
 
     // on + manual / on + auto (C-04: High / Auto), fa_switch first.
     request                 = DeviceCommandRequest{};
@@ -1226,13 +1233,13 @@ void TestRangeAndInvalidEnums()
 
     // Invalid enum discriminants (the typed equivalent of a wrong JSON type).
     request          = DeviceCommandRequest{};
-    request.hvacMode = static_cast<HvacMode>(4);
+    request.hvacMode = static_cast<HvacMode>(5);
     EXPECT_ERROR(BuildDeviceCommands(ProfileId::kThermostat, request), CommandBuildErrorCode::kInvalidValue, "hvacMode");
     request.hvacMode = static_cast<HvacMode>(255);
     EXPECT_ERROR(BuildDeviceCommands(ProfileId::kThermostat, request), CommandBuildErrorCode::kInvalidValue, "hvacMode");
 
     request                 = DeviceCommandRequest{};
-    request.ventilationMode = static_cast<VentilationMode>(2);
+    request.ventilationMode = static_cast<VentilationMode>(4);
     EXPECT_ERROR(BuildDeviceCommands(ProfileId::kVentilation, request), CommandBuildErrorCode::kInvalidValue, "ventilationMode");
 
     request              = DeviceCommandRequest{};

@@ -362,8 +362,8 @@ void TestFailedSubAckTickResubscribes()
     CHECK(service.Start());
     CHECK(broker.WaitForSubscribeAcks(5));
     CHECK(WaitUntil([&] { return service.IsConnected(); }));
+    CHECK(WaitUntil([&] { return service.Stats().subscribeFailures == 1; }));
     CHECK(!service.IsSubscribed());
-    CHECK(service.Stats().subscribeFailures == 1);
 
     // Clear the broker failure and let Tick() re-send the five SUBSCRIBEs.
     broker.SetFailSubscribeTopics({});
@@ -372,7 +372,7 @@ void TestFailedSubAckTickResubscribes()
         return service.IsSubscribed();
     }));
     CHECK(service.Stats().resubscribeAttempts >= 1);
-    CHECK(broker.SubscribeTopics().size() >= 10);
+    CHECK(WaitUntil([&] { return broker.SubscribeTopics().size() >= 10; }));
 
     service.Stop();
 }

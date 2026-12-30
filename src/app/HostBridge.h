@@ -73,9 +73,11 @@
  * LOCAL ADMIN HTTP (Gate 4, first slice)
  * --------------------------------------
  * The real path also starts the loopback-only LocalAdminHttp server when
- * AppConfig.systemConfig.httpServiceListenPort is a valid port AND the
- * DXH_ADMIN_TOKEN environment variable is non-empty; otherwise no socket is
- * created (the no-config MockDeviceAdapter path never reaches this code).
+ * AppConfig.systemConfig.httpServiceListenPort is a valid port.  When the
+ * DXH_ADMIN_TOKEN environment variable is non-empty every admin route requires
+ * a matching Bearer token; otherwise the server runs unauthenticated (matching
+ * the dxh.homekit.core baseline).  The no-config MockDeviceAdapter path never
+ * reaches this code.
  * The HTTP thread reads only the cached status snapshot (mutated on the host
  * worker / Matter thread) and posts commissioning-window work to the Matter
  * thread through MatterAdmin (PlatformMgr().ScheduleWork()); it never calls
@@ -88,27 +90,11 @@
  * entity state, endpoint publication rows and the cloud binding are not
  * cleared by it.
  *
- * LEGACY HOMEKIT AUTO IMPORT (Gate 5, optional)
- * ---------------------------------------------
- * When the `DXH_LEGACY_HOMEKIT_DB` environment variable is non-empty, the
- * host worker thread imports that old Go HomeKit SQLite database into the
- * SAME StateStore path HostRuntime is about to open, BEFORE
- * HostRuntime::Initialize() reads the snapshot.  The import uses the same
- * stableUid factory semantics as cloud device creation (HostRuntimeOptions::
- * stableUidFactory, or platform::GenerateStableUid when that seam is empty)
- * and is idempotent through the StateStore legacy ledger.  With the variable
- * unset/empty nothing is opened beforehand and the startup flow is unchanged.
- * An import error is logged and stops this worker before HostRuntime is
- * initialized (fail closed; never a silent success).  The no-config
- * MockDeviceAdapter path is untouched because CreateFromEnvironment() returns
- * before the real path is built.
- *
  * OPTIONAL OTA BOOT RECOVERY (Gate 5)
  * -----------------------------------
  * When DXH_OTA_ROOT is set (non-empty), Start() builds a
  * platform::OtaBootGate and the host worker thread's first action is the
- * gate's OtaInstaller::RecoverAtBoot() (before the legacy import and
- * HostRuntime::Initialize()).  kBootTrial is confirmed by
+ * gate's OtaInstaller::RecoverAtBoot() (before HostRuntime::Initialize()).  kBootTrial is confirmed by
  * gate.ReportHostHealthy() after HostRuntime::Initialize() succeeds and
  * gate.PollConfirmation() from the host tick after
  * DXH_OTA_CONFIRM_DELAY_SECONDS (default 30).  kRolledBack/kRestored switch
@@ -163,13 +149,6 @@ public:
     /// `/etc/hostconfig/hostconfig.yaml`).
     static std::string AppConfigPath();
 
-    /// Optional legacy HomeKit auto-import source: the
-    /// `DXH_LEGACY_HOMEKIT_DB` environment value when set and non-empty;
-    /// otherwise empty (auto import disabled, startup flow unchanged).  The
-    /// path must be the old Go HomeKit SQLite database (t_hapdevice), not the
-    /// new StateStore.
-    static std::string LegacyHomeKitDbPath();
-
     /// Loads HostConfig (LoadDefaultHostConfig) and AppConfig (AppConfigPath)
     /// and, when both load, builds the real-path bridge.  Returns nullptr and
     /// logs why when either configuration is not loadable: the caller then
@@ -199,7 +178,7 @@ public:
     bool IsStarted() const { return mStarted.load(); }
 
     /// Matter thread only.  Port the local admin HTTP server is listening on
-    /// (0 when it is not running: no configured port, no token, bind error).
+    /// (0 when it is not running: no configured port or bind error).
     std::uint16_t AdminHttpPort() const;
     bool IsAdminHttpRunning() const;
 
@@ -212,7 +191,7 @@ private:
     };
 
     explicit HostBridge(host::HostRuntimeOptions options, std::uint16_t adminHttpPort,
-                        std::string legacyHomeKitDbPath, std::shared_ptr<platform::Logger> logger,
+                        std::shared_ptr<platform::Logger> logger,
                         std::optional<platform::LogUploaderOptions> logUploaderOptions);
 
     /// Clears the SDK ChipLog redirect and the process-wide default logger
@@ -294,10 +273,6 @@ private:
     std::vector<int> mOtaProgressQueue;
     bool mOtaUpgradeRunning    = false;
     bool mOtaExitRequested     = false;
-
-    /// Legacy HomeKit database path from DXH_LEGACY_HOMEKIT_DB.  Empty
-    /// disables the pre-Initialize import.  Host worker thread only.
-    std::string mLegacyHomeKitDbPath;
 
     /// Optional OTA boot gate from DXH_OTA_ROOT.  Null when the variable is
     /// unset/empty (then no OTA filesystem access happens at all).  Created

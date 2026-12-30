@@ -226,7 +226,10 @@ void TestStateEqualityAndEnums()
     CHECK(static_cast<uint8_t>(EntityKind::kDevice) == 1);
     CHECK(static_cast<uint8_t>(EntityKind::kGroup) == 2);
     CHECK(static_cast<uint8_t>(dxh::model::HvacMode::kAuto) == 3);
+    CHECK(static_cast<uint8_t>(dxh::model::HvacMode::kDry) == 4);
     CHECK(static_cast<uint8_t>(dxh::model::VentilationMode::kAuto) == 1);
+    CHECK(static_cast<uint8_t>(dxh::model::VentilationMode::kExhaust) == 2);
+    CHECK(static_cast<uint8_t>(dxh::model::VentilationMode::kIndoorLoop) == 3);
     CHECK(static_cast<uint8_t>(dxh::model::AirQualityLevel::kPoor) == 5);
 }
 

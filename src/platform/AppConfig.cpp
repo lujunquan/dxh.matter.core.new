@@ -993,6 +993,24 @@ std::optional<AppConfig> LoadAppConfigFile(const std::string & path, AppConfigEr
     return ParseAppConfigYaml(yaml, error);
 }
 
+std::string ResolveSqliteDatabasePath(const DuwiSqliteConfig & sqliteConfig)
+{
+    if (sqliteConfig.path.empty())
+    {
+        return sqliteConfig.schema;
+    }
+    if (sqliteConfig.schema.empty())
+    {
+        return sqliteConfig.path;
+    }
+    std::string directory = sqliteConfig.path;
+    while (directory.size() > 1 && directory.back() == '/')
+    {
+        directory.pop_back();
+    }
+    return directory + "/" + sqliteConfig.schema;
+}
+
 duwi::CloudApiOptions MakeCloudApiOptions(const AppConfig & config, const HostConfig & hostConfig)
 {
     duwi::CloudApiOptions options;

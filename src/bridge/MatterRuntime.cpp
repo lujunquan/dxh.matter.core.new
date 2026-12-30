@@ -914,7 +914,7 @@ Status MatterRuntime::HandleThermostatModeWrite(BridgedDevice & device, model::H
     {
         return Status::Failure;
     }
-    if (static_cast<uint8_t>(hvacMode) > static_cast<uint8_t>(model::HvacMode::kAuto))
+    if (static_cast<uint8_t>(hvacMode) > static_cast<uint8_t>(model::HvacMode::kDry))
     {
         return Status::Failure;
     }
@@ -952,7 +952,8 @@ Status MatterRuntime::HandleVentilationWrite(BridgedDevice & device, bool onOff,
     {
         return Status::Failure;
     }
-    if (ventilationMode.has_value() && static_cast<uint8_t>(*ventilationMode) > 1)
+    if (ventilationMode.has_value() &&
+        static_cast<uint8_t>(*ventilationMode) > static_cast<uint8_t>(model::VentilationMode::kIndoorLoop))
     {
         return Status::Failure;
     }

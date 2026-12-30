@@ -300,8 +300,8 @@ Matter 线程、证书校验、有界内存、超时/重试、CORS/鉴权边界�
 |---|---|---|---|
 | C-01 | `3-002` 与 `Color` 群组：只有 On + 色温，没有亮度 | 用 `0x0100 On/Off Light` + `ColorControl` 的 CT-only 额外 server cluster；不加 LevelControl，不伪造亮度 | ColorControl 不在 0x0100 的 cluster 表内，TC 会判 extra cluster → **认证债**；Apple Home 实际是否展示 CT 必须进 Gate 3 与 §6 的控制器验收 |
 | C-02 | `3-004..006` 与 RGB/RGBW/RGBCW 群组：只有 HS/Brightness，没有 CT | 用 `0x0101 Dimmable Light` + `ColorControl` 的 HS+XY 额外 server cluster；不声明 CT、不发送 CT 命令 | 同上是额外 server cluster **认证债**；不把 HS-only 冒充需要 XY+CT 的 0x010D |
-| C-03 | `5-001` 空调 Auto 只有一个 `ac_set_temp` | 暴露 Thermostat 的 HEAT+COOL+AUTO；`MinSetpointDeadBand` 显式写 0 并持久化（1.6.1 默认是 20，不能吃默认值），`OccupiedHeatingSetpoint` 与 `OccupiedCoolingSetpoint` 始终相等并同步为那一个目标；任一写入/`SetpointRaiseLower` 都更新两者并只发一次 `ac_set_temp` | 控制器可能显示两个数值相同的设定点；死区=0 有依据（规范允许 0..127 并满足 `heating + deadband <= cooling`），无需伪造第二个目标 |
-| C-04 | `5-003` 新风只有 `fa_work_mode` 的 auto 或 manual，FanControl 没有 manual 枚举 | Air Purifier；FanControl 的 mandatory 属性 FanMode、FanModeSequence、PercentSetting、PercentCurrent 全部实现。`FanModeSequence=OffHighAuto`，开启 `AUT`；Off→OnOff false/FanMode Off/PercentSetting 0；on+manual→OnOff true/FanMode High/PercentSetting 100；on+auto→Auto/PercentSetting=null。PercentCurrent 用 0（停）/100（运行）表示，不声称多档。`fa_switch`/`fa_work_mode` 反向写入同此映射 | “manual”在控制器显示为 High；不宣称有低/中档。若 Apple Home 不显示该 sequence，必须在 Gate 3 改映射并重测 |
+| C-03 | `5-001` 空调 Auto 只有一个 `ac_set_temp` | 暴露 Thermostat 的 HEAT+COOL+AUTO；`MinSetpointDeadBand` 显式写 0 并持久化（1.6.1 默认是 20，不能吃默认值），`OccupiedHeatingSetpoint` 与 `OccupiedCoolingSetpoint` 始终相等并同步为那一个目标；任一写入/`SetpointRaiseLower` 都更新两者并只发一次 `ac_set_temp` | 控制器可能显示两个数值相同的设定点；死区=0 有依据（规范允许 0..127 并满足 `heating + deadband <= cooling`），无需伪造第二个目标。实测云端 `ac_mode` 还会上报 `"wet"`（除湿）：映射为 `kDry` ↔ Thermostat SystemMode Dry；其它未知非空模式按 auto 处理，不使整次同步失败 |
+| C-04 | `5-003` 新风只有 `fa_work_mode` 的 auto 或 manual，FanControl 没有 manual 枚举 | Air Purifier；FanControl 的 mandatory 属性 FanMode、FanModeSequence、PercentSetting、PercentCurrent 全部实现。`FanModeSequence=OffHighAuto`，开启 `AUT`；Off→OnOff false/FanMode Off/PercentSetting 0；on+manual→OnOff true/FanMode High/PercentSetting 100；on+auto→Auto/PercentSetting=null。PercentCurrent 用 0（停）/100（运行）表示，不声称多档。`fa_switch`/`fa_work_mode` 反向写入同此映射 | “manual”在控制器显示为 High；不宣称有低/中档。若 Apple Home 不显示该 sequence，必须在 Gate 3 改映射并重测。实测云端 5-003 还会上报 `fa_work_mode="exhaust"` / `"indoor_loop"` 等非 auto 模式：分别映射为 `kExhaust` / `kIndoorLoop`（其它未知非空模式按 manual 处理），展示为 High 且不使整次同步失败；反向控制仍只写 manual/auto |
 | C-05 | `9-002-004/005` 遥控开关/灯：控制器写入触发 `custom_key1/2`，设备没有真实负载状态 | 虚拟 On/Off 动作 endpoint：RemoteSwitch→`0x010F Mounted On/Off Control`，RemoteLight→`0x0100 On/Off Light`；On 永远调用 `custom_key1`，Off 永远调用 `custom_key2`，不能被 OnOff server 的“同值短路”吞掉 | `OnOff` 只表示最近一次成功发出的动作，不是负载反馈；不写回云端状态数据库。语义债记录，正式阶段复审 |
 | C-06 | `9-002-002/003/012/013` 遥控窗帘只有 Open/Close 键动作 | WindowCovering（只声明 Lift，不声明 PositionAwareLift）；**必须自注册 UpOrOpen/DownOrClose 命令入口，不能用 stock ember WindowCovering callbacks**（LF-only 分支不会调用 delegate，直接发 Success）；Open→`custom_key1`，Close→`custom_key3`，不暴露 0..100% 的真实定位 | 从基线“任意百分比都映射到 open”修正为真实的两键能力；不伪造百分比。语义债与 C-05 同类；LF-only 若用 stock callbacks 会 silent no-op，见 3.2 补充 |
 | C-07 | `7-006` 只有 CO2，没有“纯 CO2 传感器” device type | 用 Air Quality Sensor `0x002C` + CO2 Concentration Measurement；`co2≤1000`→AirQuality Good(1)，`>1000`→Poor(4)，无读数→Unknown(0)，保留基线 >1000 的告警阈值 | 给 AirQuality 增加了一个由 CO2 推导的等级，属于产品语义决定；CO2 真实数值仍来自浓度 cluster |
@@ -525,7 +525,7 @@ ACL/移除 fabric 正确；无未授权开窗入口；所有已知安全缺陷�
 ### Gate 5：255、OTA、迁移和发布验收
 
 完成 §4.4 的 255 验证矩阵；实现单二进制 OTA/staging/符号校验/回滚；
-SQLite migration、旧 HomeKit 数据迁移；耐久与掉电测试。正式 VID/DAC/
+SQLite 持久化/迁移；耐久与掉电测试。正式 VID/DAC/
 认证按用户决定后补，不阻止本阶段验收，但必须在发布说明列出未认证债。
 
 ---

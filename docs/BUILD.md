@@ -130,8 +130,10 @@ ninja -C out/debug -v
 ```bash
 ./scripts/run.sh
 # 等价于：
-# out/debug/dxh-matter-bridge --discriminator 1234 --passcode 20202021 \
+# out/debug/dxh-matter-bridge --discriminator 1234 \
 #   --KVS /tmp/dxh-matter-bridge.kvs
+# 配网 PIN 首次启动时随机生成并写入 SQLite 的 setup_pin 表（duwiSqliteConfig，
+# 默认 db/duwi.db），后续启动保持不变；命令行传 --passcode <PIN> 可显式覆盖。
 ```
 
 自定义参数：
@@ -139,7 +141,6 @@ ninja -C out/debug -v
 ```bash
 ./scripts/run.sh \
   --discriminator 1234 \
-  --passcode 20202021 \
   --KVS /tmp/dxh-$(date +%s).kvs \
   --trace-to json:/tmp/dxh.trace.json
 ```
@@ -159,7 +160,8 @@ scripts/run_in_build_env.sh \
 ```bash
 CT=third_party/connectedhomeip/out/darwin-arm64-chip-tool-clang/chip-tool
 
-$CT pairing onnetwork 1 20202021
+# 配网 PIN：SQLite setup_pin 表 / 启动时打印的 QR 或 manual pairing code
+$CT pairing onnetwork 1 <PIN>
 $CT descriptor read parts-list 1 0
 $CT onoff read on-off 1 3
 $CT onoff toggle 1 3

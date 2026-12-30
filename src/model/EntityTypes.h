@@ -124,20 +124,27 @@ enum class WindowMotion : uint8_t
     kStopped = 2,
 };
 
-/// Values match the original HAP thermostat modes.
+/// Values match the original HAP thermostat modes (0=off, 1=heat, 2=cool,
+/// 3=auto).  kDry is a DUWI-cloud-only mode ("wet", dehumidify) with no HAP
+/// counterpart; Matter Thermostat exposes it as SystemMode Dry.
 enum class HvacMode : uint8_t
 {
     kOff  = 0,
     kHeat = 1,
     kCool = 2,
     kAuto = 3,
+    kDry  = 4,
 };
 
 /// Values match the original HAP TargetAirPurifierState (0=manual, 1=auto).
+/// kExhaust / kIndoorLoop are DUWI-cloud-only 5-003 work modes with no
+/// HAP/Matter counterpart; like manual they present as FanMode High.
 enum class VentilationMode : uint8_t
 {
-    kManual = 0,
-    kAuto   = 1,
+    kManual     = 0,
+    kAuto       = 1,
+    kExhaust    = 2,
+    kIndoorLoop = 3,
 };
 
 /// Original HAP AirQuality enum (0 unknown, 1 excellent ... 5 poor).

@@ -94,6 +94,85 @@ std::string_view TrimOws(std::string_view value)
     return value;
 }
 
+/// Returns the first value for `key` in an application/x-www-form-urlencoded
+/// query string (the subset of gin.Context.Query used by /homekit/pin).
+std::optional<std::string_view> QueryParam(std::string_view query, std::string_view key)
+{
+    std::size_t position = 0;
+    while (position <= query.size())
+    {
+        const std::size_t amp = query.find('&', position);
+        const std::string_view pair =
+            query.substr(position, amp == std::string_view::npos ? std::string_view::npos : amp - position);
+        const std::size_t eq = pair.find('=');
+        if (pair.substr(0, eq) == key)
+        {
+            return eq == std::string_view::npos ? std::string_view{} : pair.substr(eq + 1);
+        }
+        if (amp == std::string_view::npos)
+        {
+            break;
+        }
+        position = amp + 1;
+    }
+    return std::nullopt;
+}
+
+/// Go strconv.Atoi semantics: optional sign followed by decimal digits.
+bool ParseGoInt(std::string_view text, std::int64_t & out)
+{
+    if (text.empty())
+    {
+        return false;
+    }
+    std::size_t index = 0;
+    bool negative     = false;
+    if (text[index] == '+' || text[index] == '-')
+    {
+        negative = text[index] == '-';
+        ++index;
+    }
+    if (index == text.size())
+    {
+        return false;
+    }
+    const std::uint64_t limit =
+        negative ? static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) + 1u
+                 : static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    std::uint64_t value = 0;
+    for (; index < text.size(); ++index)
+    {
+        const char c = text[index];
+        if (c < '0' || c > '9')
+        {
+            return false;
+        }
+        const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
+        if (value > (limit - digit) / 10u)
+        {
+            return false;
+        }
+        value = value * 10u + digit;
+    }
+    if (negative)
+    {
+        out = value == limit ? std::numeric_limits<std::int64_t>::min() : -static_cast<std::int64_t>(value);
+    }
+    else
+    {
+        out = static_cast<std::int64_t>(value);
+    }
+    return true;
+}
+
+std::string LegacyHomekitPinError(const char * code, const char * message)
+{
+    JsonValue object = JsonValue::MakeObject();
+    object.Set("code", code);
+    object.Set("message", message);
+    return object.Serialize();
+}
+
 /// Compares two byte strings without an early exit on the first difference.
 /// The length mismatch is folded into the accumulator; only the lengths (not
 /// the secret content) can influence timing.
@@ -611,13 +690,6 @@ bool LocalAdminHttp::Start()
     if (mRunning.load())
     {
         return true;
-    }
-    if (mOptions.bearerToken.empty())
-    {
-        // Deliberately before any socket/bind: never fall back to an
-        // unauthenticated listener.
-        SetLastError("admin bearer token not configured");
-        return false;
     }
     if (mOptions.maxHeaderBytes == 0 || mOptions.maxBodyBytes == 0 || mOptions.ioTimeout.count() <= 0 ||
         mOptions.listenBacklog <= 0)
@@ -1144,6 +1216,47 @@ void LocalAdminHttp::HandleConnection(int clientFd)
 
     mRequestCount.fetch_add(1, std::memory_order_relaxed);
 
+    // Legacy dxh.homekit.core webapi route; deliberately unauthenticated
+    // (no token / no extra validation), matching that baseline exactly.
+    if (request.path == "/homekit/pin")
+    {
+        if (request.method != "GET")
+        {
+            (void) SendResponse(clientFd, 405, ErrorJson("method_not_allowed"), "Allow: GET\r\n", deadline);
+            return;
+        }
+        const std::optional<std::string_view> routeParam = QueryParam(request.query, "route");
+        std::int64_t routeNumber                         = 0;
+        if (!routeParam.has_value() || !ParseGoInt(*routeParam, routeNumber))
+        {
+            (void) SendResponse(clientFd, 200, LegacyHomekitPinError("10002", "请求参数异常"), {}, deadline);
+            return;
+        }
+        if (!mCallbacks.onboarding)
+        {
+            (void) SendResponse(clientFd, 200, LegacyHomekitPinError("10001", "PIN码信息获取失败"), {}, deadline);
+            return;
+        }
+        const LocalAdminOnboardingOutcome outcome = mCallbacks.onboarding();
+        if (!outcome.error.empty() || outcome.httpStatus < 200 || outcome.httpStatus >= 300 ||
+            outcome.status.setupPin.empty() || outcome.status.setupPayload.empty())
+        {
+            (void) SendResponse(clientFd, 200, LegacyHomekitPinError("10001", "PIN码信息获取失败"), {}, deadline);
+            return;
+        }
+        JsonValue data = JsonValue::MakeObject();
+        data.Set("route", routeNumber);
+        data.Set("PIN", outcome.status.setupPin);
+        data.Set("QR", outcome.status.setupPayload);
+        data.Set("isBind", outcome.status.commissioned);
+        JsonValue root = JsonValue::MakeObject();
+        root.Set("code", "10000");
+        root.Set("message", "操作成功");
+        root.Set("data", std::move(data));
+        (void) SendResponse(clientFd, 200, root.Serialize(), {}, deadline);
+        return;
+    }
+
     // ---- authentication: every route, before any routing information ------
     bool hasBearer = false;
     std::string presentedToken;
@@ -1156,13 +1269,19 @@ void LocalAdminHttp::HandleConnection(int clientFd)
             presentedToken = std::string(TrimOws(credential.substr(7)));
         }
     }
-    // The comparison always runs over the configured token length so an
-    // absent header is not distinguishable by an early return.
-    const bool tokenMatches = ConstantTimeEquals(presentedToken, mOptions.bearerToken);
-    if (!hasBearer || !tokenMatches)
+    // When no bearer token is configured the server runs unauthenticated
+    // (matching the dxh.homekit.core baseline).  Otherwise every request must
+    // carry a valid Authorization: Bearer <token> header.
+    if (!mOptions.bearerToken.empty())
     {
-        (void) SendResponse(clientFd, 401, ErrorJson("unauthorized"), "WWW-Authenticate: Bearer\r\n", deadline);
-        return;
+        // The comparison always runs over the configured token length so an
+        // absent header is not distinguishable by an early return.
+        const bool tokenMatches = ConstantTimeEquals(presentedToken, mOptions.bearerToken);
+        if (!hasBearer || !tokenMatches)
+        {
+            (void) SendResponse(clientFd, 401, ErrorJson("unauthorized"), "WWW-Authenticate: Bearer\r\n", deadline);
+            return;
+        }
     }
 
     // ---- routing -----------------------------------------------------------
@@ -1175,13 +1294,6 @@ void LocalAdminHttp::HandleConnection(int clientFd)
     const bool isFabricRemove = path == "/matter/fabrics/remove";
     const bool isFactoryReset = path == "/matter/factory-reset";
 
-    if (path == "/homekit/pin")
-    {
-        // The legacy HomeKit PIN endpoint is deliberately gone: it must never
-        // expose a HAP PIN as if it were a Matter setup code.
-        (void) SendResponse(clientFd, 404, ErrorJson("not_found"), {}, deadline);
-        return;
-    }
     if (!isHealth && !isStatus && !isCommissioningWindow && !isOnboarding && !isFabrics && !isFabricRemove &&
         !isFactoryReset)
     {

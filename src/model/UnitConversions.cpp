@@ -5,6 +5,7 @@
 
 #include "model/UnitConversions.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 

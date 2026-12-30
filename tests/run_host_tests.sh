@@ -35,7 +35,8 @@
 #  29. tests/test_log_uploader.cpp         (platform LogUploader: multipart/retry/HTTP upload; OpenSSL libssl+libcrypto, pthread)
 #  30. tests/test_host_runtime_control.cpp (phase 6 binding/control-mode/routing/LAN commands; OpenSSL + sqlite3)
 #  31. tests/test_ota_cloud.cpp            (cloud OTA download/ZIP/stage/activate + reboot hook; OpenSSL + zlib)
-#  32. tests/check_repo_invariants.sh      (SDK-free boundary, 255 config pair, ZAP inputs)
+#  32. tests/test_setup_passcode.cpp       (Matter setup passcode rules + SQLite bootstrap/argv; OpenSSL + sqlite3)
+#  33. tests/check_repo_invariants.sh      (SDK-free boundary, 255 config pair, ZAP inputs)
 #
 # Nothing here needs connectedhomeip, gn, ninja, chip-tool or CIPD.
 # Steps 4-7, 9-10, 12 need OpenSSL headers/library (libcrypto/libssl); set OPENSSL_PREFIX=<prefix>
@@ -63,6 +64,7 @@ HOSTCONFIG_SECURITY_BINARY="${OUT_DIR}/dxh-host-config-security-tests"
 NET_TRANSPORT_BINARY="${OUT_DIR}/dxh-net-transport-tests"
 STATE_STORE_BINARY="${OUT_DIR}/dxh-state-store-tests"
 SECURE_RANDOM_BINARY="${OUT_DIR}/dxh-secure-random-tests"
+SETUP_PASSCODE_BINARY="${OUT_DIR}/dxh-setup-passcode-tests"
 CLOUD_API_BINARY="${OUT_DIR}/dxh-cloud-api-tests"
 STATE_MAPPER_BINARY="${OUT_DIR}/dxh-state-mapper-tests"
 MATTER_CAPACITY_BINARY="${OUT_DIR}/dxh-matter-capacity-tests"
@@ -84,11 +86,11 @@ HOST_RUNTIME_MQTT_BINARY="${OUT_DIR}/dxh-host-runtime-mqtt-tests"
 
 mkdir -p "${OUT_DIR}"
 
-echo "== [1/32] existing SDK-independent suites: scripts/test.sh =="
+echo "== [1/33] existing SDK-independent suites: scripts/test.sh =="
 "${ROOT}/scripts/test.sh"
 
 echo
-echo "== [2/32] v2 baseline contract suite: tests/test_contract_v2.cpp =="
+echo "== [2/33] v2 baseline contract suite: tests/test_contract_v2.cpp =="
 echo "Compiling with ${CXX}"
 "${CXX}" \
     -std=c++17 \
@@ -101,7 +103,7 @@ echo "Compiling with ${CXX}"
 "${CONTRACT_BINARY}"
 
 echo
-echo "== [3/32] v2 domain regression suite: tests/test_v2_regressions.cpp =="
+echo "== [3/33] v2 domain regression suite: tests/test_v2_regressions.cpp =="
 echo "Compiling with ${CXX}"
 "${CXX}" \
     -std=c++17 \
@@ -118,7 +120,7 @@ echo "Compiling with ${CXX}"
 "${REGRESSION_BINARY}"
 
 echo
-echo "== [4/32] DUWI protocol golden suite: tests/test_duwi_protocol.cpp =="
+echo "== [4/33] DUWI protocol golden suite: tests/test_duwi_protocol.cpp =="
 # OpenSSL discovery: explicit OPENSSL_PREFIX > pkg-config > common Homebrew / system
 # prefixes. If none is found we still try the default include/library search path
 # with -lcrypto (Linux distro packages usually live there).
@@ -172,7 +174,7 @@ fi
 "${DUWI_BINARY}"
 
 echo
-echo "== [5/32] HostConfig loader suite: tests/test_host_config.cpp =="
+echo "== [5/33] HostConfig loader suite: tests/test_host_config.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -190,7 +192,7 @@ fi
 "${HOSTCONFIG_BINARY}"
 
 echo
-echo "== [6/32] HostConfig security/error-code suite: tests/test_host_config_security.cpp =="
+echo "== [6/33] HostConfig security/error-code suite: tests/test_host_config_security.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -208,7 +210,7 @@ fi
 "${HOSTCONFIG_SECURITY_BINARY}"
 
 echo
-echo "== [7/32] DUWI network transport suite: tests/test_net_transport.cpp =="
+echo "== [7/33] DUWI network transport suite: tests/test_net_transport.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -228,7 +230,7 @@ fi
 "${NET_TRANSPORT_BINARY}"
 
 echo
-echo "== [8/32] SQLite StateStore suite: tests/test_state_store.cpp =="
+echo "== [8/33] SQLite StateStore suite: tests/test_state_store.cpp =="
 SQLITE_FLAGS=""
 if [[ -n "${SQLITE_PREFIX:-}" ]] && [[ -f "${SQLITE_PREFIX}/include/sqlite3.h" ]]; then
     SQLITE_FLAGS="-I${SQLITE_PREFIX}/include -L${SQLITE_PREFIX}/lib -Wl,-rpath,${SQLITE_PREFIX}/lib"
@@ -258,7 +260,6 @@ if ! "${CXX}" \
     "${ROOT}/src/model/UnitConversions.cpp" \
     "${ROOT}/src/model/ProfileValidation.cpp" \
     "${ROOT}/src/host/StateStore.cpp" \
-    "${ROOT}/src/host/LegacyHomeKitImport.cpp" \
     "${ROOT}/src/host/EntityCatalog.cpp" \
     "${ROOT}/src/bridge/EndpointIdAllocator.cpp" \
     ${SQLITE_FLAGS} \
@@ -270,7 +271,7 @@ fi
 "${STATE_STORE_BINARY}"
 
 echo
-echo "== [9/32] SecureRandom CSPRNG suite: tests/test_secure_random.cpp =="
+echo "== [9/33] SecureRandom CSPRNG suite: tests/test_secure_random.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -289,7 +290,7 @@ fi
 "${SECURE_RANDOM_BINARY}"
 
 echo
-echo "== [10/32] DUWI cloud API suite: tests/test_cloud_api.cpp =="
+echo "== [10/33] DUWI cloud API suite: tests/test_cloud_api.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -313,7 +314,7 @@ fi
 "${CLOUD_API_BINARY}"
 
 echo
-echo "== [11/32] device/group state mapper suite: tests/test_state_mapper.cpp =="
+echo "== [11/33] device/group state mapper suite: tests/test_state_mapper.cpp =="
 if ! "${CXX}" \
     -std=c++17 \
     -Wall -Wextra -Werror -pedantic \
@@ -331,7 +332,7 @@ fi
 "${STATE_MAPPER_BINARY}"
 
 echo
-echo "== [12/32] application config suite: tests/test_app_config.cpp =="
+echo "== [12/33] application config suite: tests/test_app_config.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -350,7 +351,7 @@ fi
 "${APP_CONFIG_BINARY}"
 
 echo
-echo "== [13/32] Matter capacity pre-work suite: tests/test_matter_capacity.cpp =="
+echo "== [13/33] Matter capacity pre-work suite: tests/test_matter_capacity.cpp =="
 if ! "${CXX}" \
     -std=c++17 \
     -Wall -Wextra -Werror -pedantic \
@@ -367,7 +368,7 @@ fi
 "${MATTER_CAPACITY_BINARY}"
 
 echo
-echo "== [14/32] HostRuntime phase 1 cloud snapshot suite: tests/test_host_runtime.cpp =="
+echo "== [14/33] HostRuntime phase 1 cloud snapshot suite: tests/test_host_runtime.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS/SQLITE_FLAGS are controlled flag strings
 if ! "${CXX}" \
     -std=c++17 \
@@ -412,7 +413,7 @@ fi
 "${HOST_RUNTIME_BINARY}"
 
 echo
-echo "== [15/32] RPS WebSocket client suite: tests/test_rps_client.cpp =="
+echo "== [15/33] RPS WebSocket client suite: tests/test_rps_client.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -438,7 +439,7 @@ fi
 "${RPS_CLIENT_BINARY}"
 
 echo
-echo "== [16/32] MQTT 3.1.1 client suite: tests/test_mqtt_client.cpp =="
+echo "== [16/33] MQTT 3.1.1 client suite: tests/test_mqtt_client.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -458,7 +459,7 @@ fi
 "${MQTT_CLIENT_BINARY}"
 
 echo
-echo "== [17/32] HostRuntime phase 2 RPS state-backfill suite: tests/test_host_runtime_rps.cpp =="
+echo "== [17/33] HostRuntime phase 2 RPS state-backfill suite: tests/test_host_runtime_rps.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS/SQLITE_FLAGS are controlled flag strings
 if ! "${CXX}" \
     -std=c++17 \
@@ -503,7 +504,7 @@ fi
 "${HOST_RUNTIME_RPS_BINARY}"
 
 echo
-echo "== [18/32] LAN UDP service suite: tests/test_lan_udp_service.cpp =="
+echo "== [18/33] LAN UDP service suite: tests/test_lan_udp_service.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -523,7 +524,7 @@ fi
 "${LAN_UDP_BINARY}"
 
 echo
-echo "== [19/32] HostRuntime phase 3 LAN state-backfill suite: tests/test_host_runtime_lan.cpp =="
+echo "== [19/33] HostRuntime phase 3 LAN state-backfill suite: tests/test_host_runtime_lan.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS/SQLITE_FLAGS are controlled flag strings
 if ! "${CXX}" \
     -std=c++17 \
@@ -568,7 +569,7 @@ fi
 "${HOST_RUNTIME_LAN_BINARY}"
 
 echo
-echo "== [20/32] DUWI command builder suite: tests/test_command_builder.cpp =="
+echo "== [20/33] DUWI command builder suite: tests/test_command_builder.cpp =="
 if ! "${CXX}" \
     -std=c++17 \
     -Wall -Wextra -Werror -pedantic \
@@ -585,7 +586,7 @@ fi
 "${COMMAND_BUILDER_BINARY}"
 
 echo
-echo "== [21/32] HostRuntime phase 4 command submission suite: tests/test_host_runtime_commands.cpp =="
+echo "== [21/33] HostRuntime phase 4 command submission suite: tests/test_host_runtime_commands.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS/SQLITE_FLAGS are controlled flag strings
 if ! "${CXX}" \
     -std=c++17 \
@@ -630,23 +631,23 @@ fi
 "${HOST_RUNTIME_COMMANDS_BINARY}"
 
 echo
-echo "== [22/32] MatterRuntime phase 1 mapping suite: tests/run_matter_runtime_mapping_test.sh =="
+echo "== [22/33] MatterRuntime phase 1 mapping suite: tests/run_matter_runtime_mapping_test.sh =="
 CXX="${CXX}" DXH_TEST_OUT_DIR="${OUT_DIR}" "${ROOT}/tests/run_matter_runtime_mapping_test.sh"
 
 echo
-echo "== [23/32] endpoint publication recovery suite: tests/run_endpoint_publication_recovery_test.sh =="
+echo "== [23/33] endpoint publication recovery suite: tests/run_endpoint_publication_recovery_test.sh =="
 CXX="${CXX}" DXH_TEST_OUT_DIR="${OUT_DIR}" "${ROOT}/tests/run_endpoint_publication_recovery_test.sh"
 
 echo
-echo "== [24/32] local admin HTTP security suite: tests/run_local_admin_http_test.sh =="
+echo "== [24/33] local admin HTTP security suite: tests/run_local_admin_http_test.sh =="
 CXX="${CXX}" DXH_TEST_OUT_DIR="${OUT_DIR}" "${ROOT}/tests/run_local_admin_http_test.sh"
 
 echo
-echo "== [25/32] OTA staging/verification/rollback suite: tests/run_ota_test.sh =="
+echo "== [25/33] OTA staging/verification/rollback suite: tests/run_ota_test.sh =="
 CXX="${CXX}" DXH_TEST_OUT_DIR="${OUT_DIR}" "${ROOT}/tests/run_ota_test.sh"
 
 echo
-echo "== [26/32] MQTT cloud service suite: tests/test_mqtt_cloud_service.cpp =="
+echo "== [26/33] MQTT cloud service suite: tests/test_mqtt_cloud_service.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -670,7 +671,7 @@ fi
 "${MQTT_SERVICE_BINARY}"
 
 echo
-echo "== [27/32] HostRuntime phase 5 MQTT suite: tests/test_host_runtime_mqtt.cpp =="
+echo "== [27/33] HostRuntime phase 5 MQTT suite: tests/test_host_runtime_mqtt.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS/SQLITE_FLAGS are controlled flag strings
 if ! "${CXX}" \
     -std=c++17 \
@@ -716,7 +717,7 @@ fi
 "${HOST_RUNTIME_MQTT_BINARY}"
 
 echo
-echo "== [28/32] platform logging suite: tests/test_log.cpp =="
+echo "== [28/33] platform logging suite: tests/test_log.cpp =="
 if ! "${CXX}" \
     -std=c++17 \
     -Wall -Wextra -Werror -pedantic \
@@ -731,7 +732,7 @@ fi
 "${LOG_BINARY}"
 
 echo
-echo "== [29/32] platform log uploader suite: tests/test_log_uploader.cpp =="
+echo "== [29/33] platform log uploader suite: tests/test_log_uploader.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -752,7 +753,7 @@ fi
 "${LOG_UPLOADER_BINARY}"
 
 echo
-echo "== [30/32] HostRuntime phase 6 control-mode/routing suite: tests/test_host_runtime_control.cpp =="
+echo "== [30/33] HostRuntime phase 6 control-mode/routing suite: tests/test_host_runtime_control.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS/SQLITE_FLAGS are controlled flag strings
 if ! "${CXX}" \
     -std=c++17 \
@@ -798,7 +799,7 @@ fi
 "${CONTROL_BINARY}"
 
 echo
-echo "== [31/32] cloud OTA updater suite: tests/test_ota_cloud.cpp =="
+echo "== [31/33] cloud OTA updater suite: tests/test_ota_cloud.cpp =="
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
 if ! "${CXX}" \
     -std=c++17 \
@@ -821,7 +822,34 @@ fi
 "${OTA_CLOUD_BINARY}"
 
 echo
-echo "== [32/32] repository invariants =="
+echo "== [32/33] setup passcode bootstrap suite: tests/test_setup_passcode.cpp =="
+# shellcheck disable=SC2086 # OPENSSL_FLAGS / SQLITE_FLAGS are small, controlled flag strings
+if ! "${CXX}" \
+    -std=c++17 \
+    -Wall -Wextra -Werror -pedantic \
+    -I"${ROOT}/src" \
+    "${ROOT}/tests/test_setup_passcode.cpp" \
+    "${ROOT}/src/app/SetupPasscodeArgs.cpp" \
+    "${ROOT}/src/platform/SetupPasscode.cpp" \
+    "${ROOT}/src/platform/SecureRandom.cpp" \
+    "${ROOT}/src/platform/AppConfig.cpp" \
+    "${ROOT}/src/platform/HostConfig.cpp" \
+    "${ROOT}/src/duwi/Crypto.cpp" \
+    "${ROOT}/src/host/StateStore.cpp" \
+    "${ROOT}/src/model/EntityTypes.cpp" \
+    "${ROOT}/src/model/UnitConversions.cpp" \
+    "${ROOT}/src/model/ProfileValidation.cpp" \
+    ${OPENSSL_FLAGS} \
+    ${SQLITE_FLAGS} \
+    -lcrypto -lsqlite3 \
+    -o "${SETUP_PASSCODE_BINARY}"; then
+    echo "error: setup passcode tests could not be compiled; install OpenSSL libcrypto + sqlite3 dev headers or set OPENSSL_PREFIX/SQLITE_PREFIX." >&2
+    exit 1
+fi
+"${SETUP_PASSCODE_BINARY}"
+
+echo
+echo "== [33/33] repository invariants =="
 "${ROOT}/tests/check_repo_invariants.sh"
 
 echo

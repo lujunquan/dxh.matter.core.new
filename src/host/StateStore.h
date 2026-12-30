@@ -7,14 +7,14 @@
  * section 6.1). SDK-independent: only the sqlite3 C API is used.
  *
  * Scope: complete EntityRecord rows plus the durable endpoint publication
- * table (stableUid -> endpointId). Schema version 2 has:
+ * table (stableUid -> endpointId). Schema version 3 has:
  *   schema_migration      version, name, applied_at (one row per applied step)
  *   entity                one row per EntityRecord; NULL in a state column
  *                         means the optional field is absent (never 0)
  *   endpoint_publication  stableUid, endpointId, uniqueId, profile,
  *                         profileRevision, configurationVersion, active
- *   session_mark          diagnostic (hostEpoch, snapshot revision) row
- *   legacy_homekit_import old HomeKit HapId -> stableUid ledger (version 2)
+ *   binding               DUWI cloud binding rows (schema v2)
+ *   setup_pin             the device Matter setup passcode (schema v3)
  *
  * Migration is versioned. Open() applies every missing step in one
  * BEGIN IMMEDIATE transaction, and only upgrades an existing database after
@@ -32,9 +32,8 @@
  *   ignore them and LoadEntity()/LoadEntities() return hostEpoch=="" and
  *   revision==0. After a restart the HostRuntime generates a new hostEpoch
  *   and re-adds the loaded records to a fresh EntityCatalog, which assigns
- *   the session values again. For diagnostics only, SaveSessionMark() stores
- *   the last hostEpoch plus snapshot revision that was flushed; a revision
- *   must never be compared across two hostEpochs.
+ *   the session values again. A revision must never be compared across two
+ *   hostEpochs.
  *
  * Thread affinity:
  *   StateStore is NOT thread-safe and takes no locks. Every call (including
@@ -105,30 +104,7 @@ struct StoredEndpointPublication
     bool active                   = true;
 };
 
-/// One row of the schema version 2 legacy-import ledger. It records which
-/// stableUid was assigned to one row of the old HomeKit SQLite database
-/// (identified by the old HapId) so that re-running an import is idempotent
-/// and the old HomeKit row can still be traced to the Matter entity.
-///
-/// `kind` selects the old table: kDevice for t_hapdevice, kGroup for
-/// t_hapdevicegroup. `legacyId` is the positive old HapId. The ledger is
-/// storage bookkeeping only; it never takes part in Matter identity.
-struct StoredLegacyHomeKitImport
-{
-    model::EntityKind kind = model::EntityKind::kDevice;
-    int64_t legacyId       = 0;
-    model::StableUid stableUid{};
-};
-
-/// Diagnostic record of the host session that last flushed state. This is
-/// not an ordering input: revisions are only comparable inside one hostEpoch.
-struct StateStoreSessionMark
-{
-    std::string hostEpoch;
-    uint64_t snapshotRevision = 0;
-};
-
-/// The DUWI cloud binding row (schema v3 `binding` table; Go baseline
+/// The DUWI cloud binding row (schema v2 `binding` table; Go baseline
 /// t_binding minimal subset): one row per hostSequence.  `hostControlMode`
 /// is "" (unset, treated as auto), "auto" or "lan".
 struct StoredBinding
@@ -244,30 +220,7 @@ public:
     /// touching its endpointId. Returns kNotFound when the UID has no row.
     StateStoreStatus SetEndpointPublicationActive(const model::StableUid & stableUid, bool active);
 
-    // --- legacy HomeKit import ledger (schema version 2) ---------------------------
-
-    /// Inserts the old-HapId -> stableUid mapping. `stableUid` must already
-    /// exist in `entity` (foreign key). For one (kind, legacyId) the stableUid
-    /// is immutable: saving a different value is kInvalidArgument. Saving the
-    /// same pair again only refreshes imported_at. Joins a caller transaction
-    /// like the other Save* calls.
-    StateStoreStatus SaveLegacyHomeKitImport(const StoredLegacyHomeKitImport & entry);
-
-    /// Returns kNotFound when the old key has no ledger row; `out` is reset on
-    /// every non-kOk result.
-    StateStoreStatus LoadLegacyHomeKitImport(model::EntityKind kind, int64_t legacyId,
-                                             std::optional<StoredLegacyHomeKitImport> & out) const;
-    StateStoreStatus LoadLegacyHomeKitImports(std::vector<StoredLegacyHomeKitImport> & out) const;
-
-    // --- diagnostic host-session mark --------------------------------------------
-
-    /// Records the host session (hostEpoch + snapshot revision) of the last
-    /// flush. Diagnostic only; never compare revisions across hostEpochs.
-    StateStoreStatus SaveSessionMark(const StateStoreSessionMark & mark);
-    StateStoreStatus LoadSessionMark(std::optional<StateStoreSessionMark> & out) const;
-    StateStoreStatus ClearSessionMark();
-
-    // --- DUWI cloud binding (schema v3) -------------------------------------------
+    // --- DUWI cloud binding (schema v2) -------------------------------------------
 
     /// Upsert one binding row.  hostSequence must be non-empty and
     /// hostControlMode must be "", "auto" or "lan".  create_time is kept on
@@ -281,6 +234,19 @@ public:
                                                   const std::string & updateTime);
     /// Deletes every binding row (terminal_unbind / terminal_clear).
     StateStoreStatus DeleteAllBindings();
+
+    // --- Matter setup passcode (schema v3) ----------------------------------------
+
+    /// Stores the device's Matter setup passcode.  The row is create-once: a
+    /// second call fails with kConstraintViolation so the pairing PIN never
+    /// changes after it was first persisted.  Only the storage range
+    /// (1..99999998) is checked here; spec-invalid values are rejected by the
+    /// caller (platform::IsValidSetupPasscode).
+    StateStoreStatus SaveSetupPin(uint32_t passcode);
+
+    /// Reads the persisted setup passcode.  Returns kNotFound until the first
+    /// SaveSetupPin(); `out` is reset on every non-kOk result.
+    StateStoreStatus LoadSetupPin(std::optional<uint32_t> & out) const;
 
     // --- explicit transactions ----------------------------------------------------
 
@@ -301,10 +267,11 @@ public:
 
     // --- maintenance --------------------------------------------------------------
 
-    /// Destructive: deletes every entity, endpoint publication and session
-    /// mark in one transaction and thereby discards the endpointId history.
+    /// Destructive: deletes every entity and endpoint publication in one
+    /// transaction and thereby discards the endpointId history.
     /// Only legal for an explicit Matter factory reset where every controller
     /// has forgotten the node; never use it for normal delete/retire flows.
+    /// The setup_pin row is device identity and is NOT deleted.
     StateStoreStatus ResetForFactoryReset();
 
     // --- migration backup ---------------------------------------------------------

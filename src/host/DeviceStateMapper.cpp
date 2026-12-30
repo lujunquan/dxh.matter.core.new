@@ -448,10 +448,21 @@ bool ParseAcSwitchAndMode(ParseContext & ctx)
         {
             mapped = HvacMode::kHeat;
         }
+        else if (mode == "wet")
+        {
+            mapped = HvacMode::kDry;
+        }
+        else if (mode.empty())
+        {
+            return ctx.Fail(StateMapErrorCode::kInvalidEnum, "ac_mode", "expected a mode name, got \"\"");
+        }
         else
         {
-            return ctx.Fail(StateMapErrorCode::kInvalidEnum, "ac_mode",
-                            "expected \"auto\", \"cold\" or \"hot\", got \"" + mode + "\"");
+            // The DUWI cloud AC mode vocabulary is not closed: it already
+            // reports "wet" besides auto/cold/hot.  Present any other
+            // non-empty mode as auto (the Go baseline switch fallback)
+            // instead of failing the whole cloud snapshot.
+            mapped = HvacMode::kAuto;
         }
         if (!on.has_value() || *on)
         {
@@ -514,8 +525,26 @@ bool ParseVentilationMode(ParseContext & ctx)
         ctx.state.ventilationMode = VentilationMode::kManual;
         return true;
     }
-    return ctx.Fail(StateMapErrorCode::kInvalidEnum, "fa_work_mode",
-                    "expected \"auto\" or \"manual\", got \"" + text + "\"");
+    if (text == "exhaust")
+    {
+        ctx.state.ventilationMode = VentilationMode::kExhaust;
+        return true;
+    }
+    if (text == "indoor_loop")
+    {
+        ctx.state.ventilationMode = VentilationMode::kIndoorLoop;
+        return true;
+    }
+    if (text.empty())
+    {
+        return ctx.Fail(StateMapErrorCode::kInvalidEnum, "fa_work_mode", "expected a work mode name, got \"\"");
+    }
+    // The DUWI cloud work-mode vocabulary is not closed: besides auto/manual
+    // it already reports exhaust and indoor_loop on 5-003 devices.  Any other
+    // non-empty mode is still a "running, not auto" mode, so present it like
+    // manual (FanMode High) instead of failing the whole cloud snapshot.
+    ctx.state.ventilationMode = VentilationMode::kManual;
+    return true;
 }
 
 void RaiseLevel(std::optional<AirQualityLevel> & level, const std::optional<AirQualityLevel> & candidate)

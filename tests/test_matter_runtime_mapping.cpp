@@ -746,8 +746,8 @@ void TestThermostatMapping()
     result                         = MapRecordToDeviceDescriptor(record);
     CHECK(result.ok() && std::get<ThermostatState>(result.descriptor->state).localTemperatureCentiC == std::optional<int16_t>(2350));
 
-    // All four canonical modes are allowed for the AC.
-    for (const HvacMode mode : { HvacMode::kOff, HvacMode::kHeat, HvacMode::kCool, HvacMode::kAuto })
+    // All canonical modes (including the cloud-only Dry) are allowed for the AC.
+    for (const HvacMode mode : { HvacMode::kOff, HvacMode::kHeat, HvacMode::kCool, HvacMode::kAuto, HvacMode::kDry })
     {
         record.state.hvacMode = mode;
         result                = MapRecordToDeviceDescriptor(record);
@@ -819,6 +819,11 @@ void TestHeaterMapping()
     CHECK(!result.ok());
     CHECK(result.error == RecordMapError::kInvalidState);
 
+    record.state.hvacMode = HvacMode::kDry;
+    result                = MapRecordToDeviceDescriptor(record);
+    CHECK(!result.ok());
+    CHECK(result.error == RecordMapError::kInvalidState);
+
     record.state.hvacMode                = HvacMode::kHeat;
     record.state.targetTemperatureCentiC = std::nullopt;
     result                               = MapRecordToDeviceDescriptor(record);
@@ -847,6 +852,15 @@ void TestVentilationMapping()
     result                       = MapRecordToDeviceDescriptor(record);
     CHECK(result.ok() && std::get<VentilationState>(result.descriptor->state).ventilationMode == VentilationMode::kManual);
 
+    record.state.ventilationMode = VentilationMode::kExhaust;
+    result                       = MapRecordToDeviceDescriptor(record);
+    CHECK(result.ok() && std::get<VentilationState>(result.descriptor->state).ventilationMode == VentilationMode::kExhaust);
+
+    record.state.ventilationMode = VentilationMode::kIndoorLoop;
+    result                       = MapRecordToDeviceDescriptor(record);
+    CHECK(result.ok() &&
+          std::get<VentilationState>(result.descriptor->state).ventilationMode == VentilationMode::kIndoorLoop);
+
     record.state.onOff = false;
     result             = MapRecordToDeviceDescriptor(record);
     CHECK(result.ok() && !std::get<VentilationState>(result.descriptor->state).onOff);
@@ -862,8 +876,8 @@ void TestVentilationMapping()
     CHECK(!result.ok());
     CHECK(result.error == RecordMapError::kMissingRequiredState);
 
-    // A value outside the two canonical VentilationMode values is rejected.
-    record.state.ventilationMode = static_cast<VentilationMode>(2);
+    // A value outside the canonical VentilationMode values is rejected.
+    record.state.ventilationMode = static_cast<VentilationMode>(4);
     result                       = MapRecordToDeviceDescriptor(record);
     CHECK(!result.ok());
     CHECK(result.error == RecordMapError::kInvalidState);

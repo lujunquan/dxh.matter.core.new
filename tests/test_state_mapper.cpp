@@ -676,6 +676,12 @@ void TestCanonicalFields()
               std::optional<HvacMode>(HvacMode::kCool));
         CHECK(StateOf("5-001", "", R"({"ac_switch":"on","ac_mode":"auto"})").hvacMode ==
               std::optional<HvacMode>(HvacMode::kAuto));
+        CHECK(StateOf("5-001", "", R"({"ac_switch":"on","ac_mode":"wet"})").hvacMode ==
+              std::optional<HvacMode>(HvacMode::kDry));
+        // Unrecognized non-empty AC modes present as auto instead of failing
+        // the whole cloud snapshot.
+        CHECK(StateOf("5-001", "", R"({"ac_switch":"on","ac_mode":"fan"})").hvacMode ==
+              std::optional<HvacMode>(HvacMode::kAuto));
         CHECK(StateOf("5-001", "", R"({"ac_mode":"cold"})").hvacMode ==
               std::optional<HvacMode>(HvacMode::kCool));
         {
@@ -695,6 +701,14 @@ void TestCanonicalFields()
     CHECK(StateOf("5-003", "", R"({"fa_switch":"on","fa_work_mode":"auto"})").ventilationMode ==
           std::optional<VentilationMode>(VentilationMode::kAuto));
     CHECK(StateOf("5-003", "", R"({"fa_switch":"on","fa_work_mode":"manual"})").ventilationMode ==
+          std::optional<VentilationMode>(VentilationMode::kManual));
+    CHECK(StateOf("5-003", "", R"({"fa_switch":"on","fa_work_mode":"exhaust"})").ventilationMode ==
+          std::optional<VentilationMode>(VentilationMode::kExhaust));
+    CHECK(StateOf("5-003", "", R"({"fa_switch":"on","fa_work_mode":"indoor_loop"})").ventilationMode ==
+          std::optional<VentilationMode>(VentilationMode::kIndoorLoop));
+    // Unrecognized non-empty work modes are "running, not auto" and present
+    // like manual instead of failing the whole cloud snapshot.
+    CHECK(StateOf("5-003", "", R"({"fa_switch":"on","fa_work_mode":"turbo"})").ventilationMode ==
           std::optional<VentilationMode>(VentilationMode::kManual));
 }
 
@@ -839,9 +853,14 @@ void TestWrongTypes()
 
     // Unknown enum strings are errors, not silently treated as off.
     CHECK((DeviceErrorIs("4-001", "", R"({"control":"sideways"})", StateMapErrorCode::kInvalidEnum, "control")));
-    CHECK((DeviceErrorIs("5-001", "", R"({"ac_mode":"dry"})", StateMapErrorCode::kInvalidEnum, "ac_mode")));
-    CHECK((DeviceErrorIs("5-003", "", R"({"fa_work_mode":"turbo"})", StateMapErrorCode::kInvalidEnum,
-                         "fa_work_mode")));
+    // ac_mode is an open cloud vocabulary (auto/cold/hot/wet + future values):
+    // only the empty string is rejected, other names fall back to auto in
+    // TestDerivedFields (same policy as fa_work_mode).
+    CHECK((DeviceErrorIs("5-001", "", R"({"ac_mode":""})", StateMapErrorCode::kInvalidEnum, "ac_mode")));
+    // fa_work_mode is an open cloud vocabulary (auto/manual/exhaust/indoor_loop
+    // + future values): only the empty string is rejected, other names fall
+    // back to manual in TestVentilationDerivations.
+    CHECK((DeviceErrorIs("5-003", "", R"({"fa_work_mode":""})", StateMapErrorCode::kInvalidEnum, "fa_work_mode")));
     CHECK((DeviceErrorIs("5-002", "", R"({"fh_switch":"yes"})", StateMapErrorCode::kInvalidEnum, "fh_switch")));
 
     // Root value must be an object (or null, which is an empty patch).

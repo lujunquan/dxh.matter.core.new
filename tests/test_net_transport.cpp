@@ -1357,7 +1357,6 @@ void TestHttpChunkedResponses()
     {
         // Chunked with a split TCP-ish delivery: the whole head and first chunk
         // in separate writes (the small sleeps just encourage two reads).
-        std::mutex mutex;
         TestServer server([&](TestConnection & connection) {
             ServerRequest request;
             if (!ReadServerHttpRequest(connection, request))

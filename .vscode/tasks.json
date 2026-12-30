@@ -11,9 +11,36 @@
           "PATH": "${env:HOME}/.local/share/dxh-matter-tools/bin:${env:PATH}"
         }
       },
+      "linux": {
+        "options": {
+          "env": {
+            "DXH_GN_ARGS": "chip_crypto=\"boringssl\" is_clang=true treat_warnings_as_errors=false matter_enable_tracing_support=false",
+            "PATH": "${env:HOME}/.local/share/dxh-matter-tools/bin:${env:PATH}"
+          }
+        }
+      },
       "group": {
         "kind": "build",
         "isDefault": true
+      },
+      "problemMatcher": ["$gcc"],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      }
+    },
+    {
+      "label": "build (debug, WSL/Linux)",
+      "detail": "WSL/Linux 调试构建（BoringSSL + clang，关闭 tracing）",
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/build.sh",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "DXH_GN_ARGS": "chip_crypto=\"boringssl\" is_clang=true treat_warnings_as_errors=false matter_enable_tracing_support=false",
+          "PATH": "${env:HOME}/.local/share/dxh-matter-tools/bin:${env:PATH}"
+        }
       },
       "problemMatcher": ["$gcc"],
       "presentation": {
@@ -46,6 +73,47 @@
         }
       },
       "group": "test",
+      "problemMatcher": ["$gcc"],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      }
+    },
+    {
+      "label": "build core tests only",
+      "detail": "只编译、不运行宿主单测，供 CodeLLDB 调试单测使用",
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/test.sh",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "DXH_TEST_BUILD_ONLY": "1",
+          "PATH": "${env:HOME}/.local/share/dxh-matter-tools/bin:${env:PATH}"
+        }
+      },
+      "problemMatcher": ["$gcc"],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      }
+    },
+    {
+      "label": "run full host tests",
+      "detail": "运行 tests/run_host_tests.sh 的全部 33 步宿主测试（不含 SDK）",
+      "type": "shell",
+      "command": "${workspaceFolder}/tests/run_host_tests.sh",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "CXX": "clang++",
+          "PATH": "${env:HOME}/.local/share/dxh-matter-tools/bin:${env:PATH}"
+        }
+      },
+      "group": {
+        "kind": "test"
+      },
       "problemMatcher": ["$gcc"],
       "presentation": {
         "reveal": "always",

@@ -542,7 +542,8 @@ inline RecordMapResult MapRecordToDeviceDescriptor(const model::EntityRecord & r
         if (*kind == model::DeviceKind::kHeater)
         {
             // 5-002 is the HeatingOnly sequence: SystemMode is Off/Heat only.
-            if (*record.state.hvacMode == model::HvacMode::kCool || *record.state.hvacMode == model::HvacMode::kAuto)
+            if (*record.state.hvacMode == model::HvacMode::kCool || *record.state.hvacMode == model::HvacMode::kAuto ||
+                *record.state.hvacMode == model::HvacMode::kDry)
             {
                 result.error = RecordMapError::kInvalidState;
                 return result;
@@ -567,7 +568,8 @@ inline RecordMapResult MapRecordToDeviceDescriptor(const model::EntityRecord & r
             result.error = RecordMapError::kMissingRequiredState;
             return result;
         }
-        if (static_cast<uint8_t>(*record.state.ventilationMode) > 1)
+        if (static_cast<uint8_t>(*record.state.ventilationMode) >
+            static_cast<uint8_t>(model::VentilationMode::kIndoorLoop))
         {
             result.error = RecordMapError::kInvalidState;
             return result;

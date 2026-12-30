@@ -9,6 +9,7 @@
 # Usage:
 #   scripts/test.sh
 #   CXX=clang++ scripts/test.sh
+#   DXH_TEST_BUILD_ONLY=1 scripts/test.sh   # compile only, do not run (for debugging)
 
 set -euo pipefail
 
@@ -24,9 +25,19 @@ mkdir -p "${OUT_DIR}"
 
 COMMON_FLAGS=(
     -std=c++17
+    -g
     -Wall -Wextra -Werror -pedantic
     -I"${ROOT}/src"
 )
+
+run_test_binary() {
+    local binary="$1"
+    if [[ "${DXH_TEST_BUILD_ONLY:-0}" == "1" ]]; then
+        echo "Compiled ${binary}; skipping execution (DXH_TEST_BUILD_ONLY=1)"
+        return 0
+    fi
+    "${binary}"
+}
 
 CORE_SOURCES=(
     "${ROOT}/tests/test_core.cpp"
@@ -60,7 +71,7 @@ echo "Compiling core tests with ${CXX}"
     "${CORE_SOURCES[@]}" \
     -o "${CORE_BINARY}"
 
-"${CORE_BINARY}"
+run_test_binary "${CORE_BINARY}"
 
 echo "Compiling domain tests with ${CXX}"
 "${CXX}" \
@@ -68,7 +79,7 @@ echo "Compiling domain tests with ${CXX}"
     "${DOMAIN_SOURCES[@]}" \
     -o "${DOMAIN_BINARY}"
 
-"${DOMAIN_BINARY}"
+run_test_binary "${DOMAIN_BINARY}"
 
 echo "Compiling catalog tests with ${CXX}"
 "${CXX}" \
@@ -76,7 +87,7 @@ echo "Compiling catalog tests with ${CXX}"
     "${CATALOG_SOURCES[@]}" \
     -o "${CATALOG_BINARY}"
 
-"${CATALOG_BINARY}"
+run_test_binary "${CATALOG_BINARY}"
 
 echo "Compiling event queue tests with ${CXX}"
 "${CXX}" \
@@ -84,4 +95,4 @@ echo "Compiling event queue tests with ${CXX}"
     "${QUEUE_SOURCES[@]}" \
     -o "${QUEUE_BINARY}"
 
-"${QUEUE_BINARY}"
+run_test_binary "${QUEUE_BINARY}"

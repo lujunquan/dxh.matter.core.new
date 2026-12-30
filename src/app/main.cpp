@@ -5,9 +5,16 @@
 
 #include <AppMain.h>
 
+#include "HostBridge.h"
+#include "SetupPasscodeArgs.h"
+
 int main(int argc, char * argv[])
 {
-    if (ChipLinuxAppInit(argc, argv) != 0)
+    // The Matter setup passcode must be on argv before the SDK initializes
+    // its CommissionableDataProvider inside ChipLinuxAppInit().
+    dxh::app::SetupPasscodeArguments args(argc, argv, dxh::app::HostBridge::AppConfigPath());
+
+    if (ChipLinuxAppInit(args.Argc(), args.Argv()) != 0)
     {
         return -1;
     }

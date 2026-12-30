@@ -74,6 +74,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -1160,20 +1161,41 @@ void TestMappingAndIdentityFailures()
     CHECK(runtime->FindBySource(DeviceSource(lamp)) && runtime->FindBySource(DeviceSource(lamp))->name == "MUST NOT APPLY");
     CHECK(runtime->FindBySource(DeviceSource(lamp)) && runtime->FindBySource(DeviceSource(lamp))->stableUid == lampUid);
 
-    // Unknown device type is a mapping failure, not a new entity or a deletion.
+    // Unknown device type is recorded as unsupported and skipped: not a new
+    // entity, not a failure and not a deletion; the rest of the snapshot
+    // still applies.
     DeviceSpec unknown;
-    unknown.deviceNo                           = "dev-unknown";
-    unknown.deviceName                         = "Unknown";
-    unknown.deviceTypeNo                       = "99-999";
-    unknown.deviceSubTypeNo                    = "99-999-001";
-    env.cloud.devices.body                     = DevicesBody({ lamp, color, unknown });
-    const HostRuntimeSyncResult unknownFailure = runtime->SynchronizeOnce();
-    CHECK(!unknownFailure.ok());
-    CHECK(unknownFailure.status.code == HostRuntimeErrorCode::kStateMappingFailed);
-    CHECK(unknownFailure.status.detail.find("99-999") != std::string::npos);
+    unknown.deviceNo        = "dev-unknown";
+    unknown.deviceName      = "Unknown";
+    unknown.deviceTypeNo    = "99-999";
+    unknown.deviceSubTypeNo = "99-999-001";
+    env.cloud.devices.body  = DevicesBody({ lamp, color, unknown });
+    const HostRuntimeSyncResult unknownSkipped = runtime->SynchronizeOnce();
+    CHECK(unknownSkipped.ok());
+    CHECK_EQ_INT(unknownSkipped.stats.devicesSkippedUnsupported, 1);
+    bool unknownWarned = false;
+    for (const std::string & warning : unknownSkipped.warnings)
+    {
+        if (warning.find("99-999") != std::string::npos)
+        {
+            unknownWarned = true;
+        }
+    }
+    CHECK(unknownWarned);
     CHECK_EQ_INT(runtime->Snapshot().records.size(), 2);
     CHECK(!runtime->FindBySource(DeviceSource(unknown)).has_value());
     CHECK_EQ_INT(runtime->PendingCount(), 0);
+
+    // Unknown group type uses the same unsupported-skip policy.
+    GroupSpec unknownGroup;
+    unknownGroup.deviceGroupNo   = "grp-unknown";
+    unknownGroup.deviceGroupType = "UnknownGroup";
+    env.cloud.groups.body        = GroupsBody({ unknownGroup });
+    const HostRuntimeSyncResult unknownGroupSkipped = runtime->SynchronizeOnce();
+    CHECK(unknownGroupSkipped.ok());
+    CHECK_EQ_INT(unknownGroupSkipped.stats.groupsSkippedUnsupported, 1);
+    CHECK_EQ_INT(runtime->Snapshot().records.size(), 2);
+    env.cloud.groups.body = GroupsBody({});
 
     // Duplicate source keys are rejected before mutation.
     DeviceSpec duplicate                         = lamp;
@@ -1512,6 +1534,46 @@ void TestMakeHostRuntimeOptionsFromConfig()
 
     const HostRuntimeOptions explicitPath = dxh::host::MakeHostRuntimeOptions(host, app, "/tmp/explicit-host-runtime.sqlite");
     CHECK_EQ_STR(explicitPath.stateStorePath, "/tmp/explicit-host-runtime.sqlite");
+
+    // Go baseline semantics: path is a directory and schema is the DB file
+    // name; trailing slashes are normalized and an empty schema keeps the
+    // legacy verbatim-file behavior checked above.
+    {
+        dxh::platform::AppConfig sqliteApp = app;
+        dxh::platform::DuwiSqliteConfig dirConfig;
+        dirConfig.path        = "db/";
+        dirConfig.schema      = "duwi.db";
+        sqliteApp.duwiSqliteConfig = dirConfig;
+        CHECK_EQ_STR(dxh::host::MakeHostRuntimeOptions(host, sqliteApp).stateStorePath, "db/duwi.db");
+        dirConfig.path = "db";
+        sqliteApp.duwiSqliteConfig = dirConfig;
+        CHECK_EQ_STR(dxh::host::MakeHostRuntimeOptions(host, sqliteApp).stateStorePath, "db/duwi.db");
+    }
+
+    // Initialize() creates the configured SQLite directory and database file.
+    {
+        TempFile base;
+        const std::filesystem::path nestedDir = base.path + ".dir";
+        std::error_code ec;
+        std::filesystem::remove_all(nestedDir, ec);
+
+        dxh::platform::AppConfig sqliteApp = app;
+        dxh::platform::DuwiSqliteConfig dirConfig;
+        dirConfig.path   = nestedDir.string();
+        dirConfig.schema = "state.db";
+        sqliteApp.duwiSqliteConfig = dirConfig;
+        HostRuntimeOptions dirOptions = dxh::host::MakeHostRuntimeOptions(host, sqliteApp);
+        dirOptions.cloud.transport    = [&env](const dxh::duwi::HttpRequest & request) { return env.cloud.Handle(request); };
+        dirOptions.cloud.nowMillis    = []() -> std::int64_t { return 1700000000000LL; };
+        dirOptions.cloud.randomCode   = []() { return std::string("Random12"); };
+        dirOptions.stableUidFactory   = [&env]() { return env.NextStableUid(); };
+        dirOptions.hostEpochFactory   = [&env]() { return env.NextHostEpoch(); };
+        HostRuntime dirRuntime(std::move(dirOptions));
+        CHECK(dirRuntime.Initialize().ok());
+        CHECK(std::filesystem::is_regular_file(nestedDir / "state.db"));
+        CHECK(dirRuntime.Stop().ok());
+        std::filesystem::remove_all(nestedDir, ec);
+    }
 
     // The config-built options are usable end to end once the test seams are
     // injected by the caller.

@@ -121,8 +121,8 @@ Go 基线未订阅 core handler，本实现也忽略（计 `ignored` + warning�
 
 | 命令 | 实际动作 |
 |---|---|
-| `terminal_unbind` / `terminal_clear`（sequence 匹配） | `HostRuntime::ClearHostEntities(true)`：删除 StateStore 全部 entity / endpoint_publication / session_mark / binding，清空并推进 `EntityCatalog` revision；`HostBridge` 投递空快照（MatterRuntime 移除全部 endpoint）、重置 `EndpointIdAllocator`、调用 `MatterAdmin::FactoryReset()` 清空 Matter fabrics；控制模式回到 `auto`。失败只日志，不假装成功 |
-| `device_clear`（route=1） | `ClearHostEntities(false)`：清空 entity/endpoint_publication/session_mark，保留 binding 与控制模式；同样移除全部 endpoint、重置 allocator、Matter fabric reset |
+| `terminal_unbind` / `terminal_clear`（sequence 匹配） | `HostRuntime::ClearHostEntities(true)`：删除 StateStore 全部 entity / endpoint_publication / binding，清空并推进 `EntityCatalog` revision；`HostBridge` 投递空快照（MatterRuntime 移除全部 endpoint）、重置 `EndpointIdAllocator`、调用 `MatterAdmin::FactoryReset()` 清空 Matter fabrics；控制模式回到 `auto`。失败只日志，不假装成功 |
+| `device_clear`（route=1） | `ClearHostEntities(false)`：清空 entity/endpoint_publication，保留 binding 与控制模式；同样移除全部 endpoint、重置 allocator、Matter fabric reset |
 | `terminal_reboot`（sequence 匹配） | `platform::RequestSystemReboot()`：Linux 执行 `sync()` + `reboot(RB_AUTOBOOT)`（需 CAP_SYS_BOOT）；非 Linux 返回失败并日志 |
 | `ota_upgrade`（sequence[0] 匹配） | `HostBridge` 启动后台线程执行 `platform::DownloadAndInstallOtaPackage()`：HTTP(S) 下载 → ZIP 解包（stored/deflate，按 basename 匹配 `dxh-matter-bridge`，可选 `manifest.txt`，版本必须与命令一致）或裸镜像回退 → 生成/解析 manifest（默认 hash-only 信任策略）→ `OtaInstaller::Stage/Activate`；进度通过 `terminal.host` `event.ota_process` 在 TerminalEvent 通道上报（10/50/80/100，失败 -1）；成功后延迟 2 s 请求 Matter event loop 退出，由 systemd 从 `<DXH_OTA_ROOT>/current` 重启（需配置 `DXH_OTA_ROOT`，未配置则失败上报 -1） |
 | `account_bind` → `report_host_info` | 上报 `mac`、`version`（`$DXH_VERSION` → 编译宏 `DXH_HOST_VERSION` → `"dev"`）、`network_mode=wired`、`use_storage_percent`、`lan_ip`、`host_control_mode` |

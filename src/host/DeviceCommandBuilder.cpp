@@ -188,6 +188,10 @@ const char * VentilationModeText(VentilationMode mode) noexcept
         return "manual";
     case VentilationMode::kAuto:
         return "auto";
+    case VentilationMode::kExhaust:
+        return "exhaust";
+    case VentilationMode::kIndoorLoop:
+        return "indoor_loop";
     }
     return nullptr;
 }
@@ -217,6 +221,8 @@ std::optional<std::string_view> ThermostatModeText(HvacMode mode) noexcept
         return std::string_view("cold");
     case HvacMode::kAuto:
         return std::string_view("auto");
+    case HvacMode::kDry:
+        return std::string_view("wet");
     case HvacMode::kOff:
         break;
     }
@@ -346,6 +352,7 @@ BuildResult BuildCore(ProfileId profile, const DeviceCommandRequest & request, c
         case HvacMode::kHeat:
         case HvacMode::kCool:
         case HvacMode::kAuto:
+        case HvacMode::kDry:
             break;
         default:
             return Failure(CommandBuildErrorCode::kInvalidValue, "hvacMode", "not a valid HvacMode value");

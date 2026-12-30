@@ -594,7 +594,8 @@ private:
 
 ```bash
 CT=third_party/connectedhomeip/out/darwin-arm64-chip-tool-clang/chip-tool
-$CT pairing onnetwork 1 20202021
+# 配网 PIN：首次启动随机生成并保存到 SQLite setup_pin 表（后续不变），详见 docs/BUILD.md
+$CT pairing onnetwork 1 <PIN>
 
 # 拓扑：endpoint 0 的 parts-list 应包含 1 和所有动态 endpoint
 $CT descriptor read parts-list 1 0
