@@ -32,6 +32,7 @@
 
 #include "BridgedAttributeAccess.h"
 #include "model/UnitConversions.h"
+#include "platform/Log.h"
 
 using namespace chip;
 using namespace chip::app::Clusters;
@@ -167,7 +168,7 @@ void BridgedDevice::SetReachable(bool reachable)
     VerifyOrReturn(mBridgedDevice.Cluster().GetReachable() != reachable);
 
     mBridgedDevice.Cluster().SetReachable(reachable);
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: %s", mName, reachable ? "ONLINE" : "OFFLINE");
+    DXH_LOG_INFO("BridgedDevice[%s]: %s", mName, reachable ? "ONLINE" : "OFFLINE");
     OnReachabilityChanged(reachable);
 }
 
@@ -191,7 +192,7 @@ void BridgedDevice::SetLocation(std::string location)
         return;
     }
     mLocation = std::move(location);
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: location=\"%s\"", mName, mLocation.c_str());
+    DXH_LOG_INFO("BridgedDevice[%s]: location=\"%s\"", mName, mLocation.c_str());
 }
 
 uint32_t BridgedDevice::GetConfigurationVersion()
@@ -204,7 +205,7 @@ void BridgedDevice::IncreaseConfigurationVersion()
 {
     VerifyOrReturn(mBridgedDevice.IsConstructed());
     LogErrorOnFailure(mBridgedDevice.Cluster().IncreaseConfigurationVersion());
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: configuration version=%u", mName, GetConfigurationVersion());
+    DXH_LOG_INFO("BridgedDevice[%s]: configuration version=%u", mName, GetConfigurationVersion());
 }
 
 BridgedOnOffDevice::BridgedOnOffDevice(const model::DeviceDescriptor & descriptor, std::string uniqueId) :
@@ -218,7 +219,7 @@ void BridgedOnOffDevice::ApplyOnOff(bool on)
         return;
     }
     mOn = on;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: %s", mName, on ? "ON" : "OFF");
+    DXH_LOG_INFO("BridgedDevice[%s]: %s", mName, on ? "ON" : "OFF");
 
     if (mChangedCallback)
     {
@@ -244,7 +245,7 @@ void BridgedDimmableLight::ApplyOnOff(bool on)
         return;
     }
     mOn = on;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: %s", mName, on ? "ON" : "OFF");
+    DXH_LOG_INFO("BridgedDevice[%s]: %s", mName, on ? "ON" : "OFF");
 
     if (mChangedCallback)
     {
@@ -266,7 +267,7 @@ void BridgedDimmableLight::ApplyCurrentLevel(std::optional<uint8_t> level)
         return;
     }
     mCurrentLevel = clamped;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: current level=%u", mName, mCurrentLevel);
+    DXH_LOG_INFO("BridgedDevice[%s]: current level=%u", mName, mCurrentLevel);
 
     if (mChangedCallback)
     {
@@ -301,7 +302,7 @@ void BridgedColorTemperatureLight::ApplyOnOff(bool on)
         return;
     }
     mOn = on;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: %s", mName, on ? "ON" : "OFF");
+    DXH_LOG_INFO("BridgedDevice[%s]: %s", mName, on ? "ON" : "OFF");
 
     if (mChangedCallback)
     {
@@ -321,7 +322,7 @@ void BridgedColorTemperatureLight::ApplyCurrentLevel(std::optional<uint8_t> leve
         return;
     }
     mCurrentLevel = clamped;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: current level=%u", mName, mCurrentLevel);
+    DXH_LOG_INFO("BridgedDevice[%s]: current level=%u", mName, mCurrentLevel);
 
     if (mChangedCallback)
     {
@@ -336,7 +337,7 @@ void BridgedColorTemperatureLight::ApplyColorTemperatureMireds(uint16_t mireds)
         return;
     }
     mColorTemperatureMireds = mireds;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: color temperature=%u mireds", mName, mColorTemperatureMireds);
+    DXH_LOG_INFO("BridgedDevice[%s]: color temperature=%u mireds", mName, mColorTemperatureMireds);
 
     if (mChangedCallback)
     {
@@ -366,7 +367,7 @@ void BridgedColorLight::ApplyOnOff(bool on)
         return;
     }
     mOn = on;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: %s", mName, on ? "ON" : "OFF");
+    DXH_LOG_INFO("BridgedDevice[%s]: %s", mName, on ? "ON" : "OFF");
 
     if (mChangedCallback)
     {
@@ -387,7 +388,7 @@ void BridgedColorLight::ApplyCurrentLevel(std::optional<uint8_t> level)
         return;
     }
     mCurrentLevel = clamped;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: current level=%u", mName, mCurrentLevel);
+    DXH_LOG_INFO("BridgedDevice[%s]: current level=%u", mName, mCurrentLevel);
 
     if (mChangedCallback)
     {
@@ -405,7 +406,7 @@ void BridgedColorLight::ApplyColor(uint8_t hue, uint8_t saturation, uint16_t cur
     mCurrentSaturation = saturation;
     mCurrentX          = currentX;
     mCurrentY          = currentY;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: color hue=%u saturation=%u x=%u y=%u", mName, mCurrentHue,
+    DXH_LOG_INFO("BridgedDevice[%s]: color hue=%u saturation=%u x=%u y=%u", mName, mCurrentHue,
                     mCurrentSaturation, mCurrentX, mCurrentY);
 
     if (mChangedCallback)
@@ -437,7 +438,7 @@ void BridgedThermostat::ApplyHvacMode(model::HvacMode mode)
         return;
     }
     mHvacMode = mode;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: hvacMode=%u", mName, static_cast<unsigned>(mHvacMode));
+    DXH_LOG_INFO("BridgedDevice[%s]: hvacMode=%u", mName, static_cast<unsigned>(mHvacMode));
 
     if (mChangedCallback)
     {
@@ -452,7 +453,7 @@ void BridgedThermostat::ApplyTargetTemperatureCentiC(int16_t target)
         return;
     }
     mTargetTemperatureCentiC = target;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: target temperature=%d", mName, mTargetTemperatureCentiC);
+    DXH_LOG_INFO("BridgedDevice[%s]: target temperature=%d", mName, mTargetTemperatureCentiC);
 
     if (mChangedCallback)
     {
@@ -467,7 +468,7 @@ void BridgedThermostat::ApplyLocalTemperatureCentiC(std::optional<int16_t> local
         return;
     }
     mLocalTemperatureCentiC = localTemperature;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: local temperature=%s", mName,
+    DXH_LOG_INFO("BridgedDevice[%s]: local temperature=%s", mName,
                     mLocalTemperatureCentiC.has_value() ? "value" : "null");
 
     if (mChangedCallback)
@@ -518,7 +519,7 @@ void BridgedVentilation::ApplyState(bool on, model::VentilationMode ventilationM
             mApplyingHostState = false;
 
             const chip::app::DataModel::Nullable<chip::Percent> percentSetting = fan->GetPercentSetting();
-            ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: fan mode=%u sequence=%u percentSetting=%d percentCurrent=%u",
+            DXH_LOG_INFO("BridgedDevice[%s]: fan mode=%u sequence=%u percentSetting=%d percentCurrent=%u",
                             mName, static_cast<unsigned>(fan->GetFanMode()),
                             static_cast<unsigned>(fan->GetFanModeSequence()),
                             percentSetting.IsNull() ? -1 : static_cast<int>(percentSetting.Value()),
@@ -613,7 +614,7 @@ void BridgedTemperatureSensor::ApplyMeasuredValue(int16_t measuredValue)
         return;
     }
     mMeasuredValue = clamped;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: measured value=%d", mName, mMeasuredValue);
+    DXH_LOG_INFO("BridgedDevice[%s]: measured value=%d", mName, mMeasuredValue);
 
     if (mChangedCallback)
     {
@@ -635,7 +636,7 @@ void BridgedHumiditySensor::ApplyMeasuredValue(uint16_t measuredValue)
         return;
     }
     mMeasuredValue = clamped;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: measured humidity=%u", mName, mMeasuredValue);
+    DXH_LOG_INFO("BridgedDevice[%s]: measured humidity=%u", mName, mMeasuredValue);
 
     if (mChangedCallback)
     {
@@ -657,7 +658,7 @@ void BridgedLightSensor::ApplyMeasuredValue(uint16_t measuredValue)
         return;
     }
     mMeasuredValue = clamped;
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: measured illuminance=%u", mName, mMeasuredValue);
+    DXH_LOG_INFO("BridgedDevice[%s]: measured illuminance=%u", mName, mMeasuredValue);
 
     if (mChangedCallback)
     {
@@ -688,9 +689,9 @@ void BridgedAirQualitySensor::InitializeMatterClusters()
         mCluster->UpdateAirQuality(static_cast<AirQuality::AirQualityEnum>(mAirQuality));
     if (status != chip::Protocols::InteractionModel::Status::Success)
     {
-        ChipLogError(DeviceLayer, "BridgedDevice[%s]: air quality update rejected (status %u)", mName, static_cast<unsigned>(status));
+        DXH_LOG_ERROR("BridgedDevice[%s]: air quality update rejected (status %u)", mName, static_cast<unsigned>(status));
     }
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: air quality=%u", mName, static_cast<unsigned>(mCluster->GetAirQuality()));
+    DXH_LOG_INFO("BridgedDevice[%s]: air quality=%u", mName, static_cast<unsigned>(mCluster->GetAirQuality()));
 }
 
 void BridgedAirQualitySensor::ShutdownMatterClusters()
@@ -744,7 +745,7 @@ void BridgedCarbonDioxideSensor::InitializeMatterClusters()
     (void) mCo2Cluster->SetMaxMeasuredValue(chip::app::DataModel::MakeNullable(10000.0f));
     LogErrorOnFailure(mCo2Cluster->Init());
     (void) mCo2Cluster->SetMeasuredValue(chip::app::DataModel::MakeNullable(mCo2Ppm));
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: air quality=%u co2=%.1f ppm", mName,
+    DXH_LOG_INFO("BridgedDevice[%s]: air quality=%u co2=%.1f ppm", mName,
                     static_cast<unsigned>(mAirQualityCluster->GetAirQuality()), static_cast<double>(mCo2Ppm));
 }
 
@@ -807,7 +808,7 @@ void BridgedOccupancySensor::InitializeMatterClusters()
             chip::app::CodegenDataModelProvider::Instance().Registry().Unregister(codegenCluster, chip::app::ClusterShutdownType::kClusterShutdown);
         if (err != CHIP_NO_ERROR)
         {
-            ChipLogError(DeviceLayer, "BridgedDevice[%s]: could not replace the codegen OccupancySensing cluster: %" CHIP_ERROR_FORMAT,
+            DXH_LOG_ERROR("BridgedDevice[%s]: could not replace the codegen OccupancySensing cluster: %" CHIP_ERROR_FORMAT,
                          mName, err.Format());
             return;
         }
@@ -819,13 +820,13 @@ void BridgedOccupancySensor::InitializeMatterClusters()
     const CHIP_ERROR err = chip::app::CodegenDataModelProvider::Instance().Registry().Register(mCluster.Registration());
     if (err != CHIP_NO_ERROR)
     {
-        ChipLogError(DeviceLayer, "BridgedDevice[%s]: could not register the PIR OccupancySensing cluster: %" CHIP_ERROR_FORMAT, mName,
+        DXH_LOG_ERROR("BridgedDevice[%s]: could not register the PIR OccupancySensing cluster: %" CHIP_ERROR_FORMAT, mName,
                      err.Format());
         mCluster.Destroy();
         return;
     }
     mCluster.Cluster().SetOccupancy(mOccupied);
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: occupancy featureMap=0x%x occupied=%d", mName,
+    DXH_LOG_INFO("BridgedDevice[%s]: occupancy featureMap=0x%x occupied=%d", mName,
                     static_cast<unsigned>(mCluster.Cluster().GetFeatureMap().Raw()), mCluster.Cluster().IsOccupied() ? 1 : 0);
 }
 
@@ -925,7 +926,7 @@ void BridgedWindowCoveringBinary::InitializeMatterClusters()
         chip::app::CommandHandlerInterfaceRegistry::Instance().RegisterCommandHandler(mCommandHandler.get());
     if (err != CHIP_NO_ERROR)
     {
-        ChipLogError(DeviceLayer, "BridgedDevice[%s]: could not register the WindowCovering command handler: %" CHIP_ERROR_FORMAT,
+        DXH_LOG_ERROR("BridgedDevice[%s]: could not register the WindowCovering command handler: %" CHIP_ERROR_FORMAT,
                      mName, err.Format());
         mCommandHandler.reset();
     }
@@ -939,7 +940,7 @@ void BridgedWindowCoveringBinary::InitializeMatterClusters()
     {
         mConfigStatus &= static_cast<uint8_t>(~kConfigStatusOperational);
     }
-    ChipLogProgress(DeviceLayer, "WindowCovering[%s]: endpoint %u LF-only initialized (featureMap=0x1, remote=%d)", mName, endpoint,
+    DXH_LOG_INFO("WindowCovering[%s]: endpoint %u LF-only initialized (featureMap=0x1, remote=%d)", mName, endpoint,
                     IsRemote() ? 1 : 0);
 }
 
@@ -1097,7 +1098,7 @@ void BridgedRemoteOnOff::InitializeMatterClusters()
         chip::app::CommandHandlerInterfaceRegistry::Instance().RegisterCommandHandler(mCommandHandler.get());
     if (err != CHIP_NO_ERROR)
     {
-        ChipLogError(DeviceLayer, "BridgedDevice[%s]: could not register the OnOff command handler: %" CHIP_ERROR_FORMAT, mName,
+        DXH_LOG_ERROR("BridgedDevice[%s]: could not register the OnOff command handler: %" CHIP_ERROR_FORMAT, mName,
                      err.Format());
         mCommandHandler.reset();
     }
@@ -1198,7 +1199,7 @@ void BridgedMultiParameterSensor::InitializeMatterClusters()
                                                                     model::kMatterTemperatureMaxCentiC));
     PushState();
 
-    ChipLogProgress(DeviceLayer, "MultiParameter[%s]: endpoint %u initialized (temp=%d hum=%d aq=%u co2=%d tvoc=%d pm25=%d pm10=%d)",
+    DXH_LOG_INFO("MultiParameter[%s]: endpoint %u initialized (temp=%d hum=%d aq=%u co2=%d tvoc=%d pm25=%d pm10=%d)",
                     mName, endpoint, mTemperatureMeasuredValue.has_value() ? 1 : 0, mHumidityMeasuredValue.has_value() ? 1 : 0,
                     static_cast<unsigned>(mAirQuality), mCo2Ppm.has_value() ? 1 : 0, mTvocUgM3.has_value() ? 1 : 0,
                     mPm25UgM3.has_value() ? 1 : 0, mPm10UgM3.has_value() ? 1 : 0);
@@ -1382,7 +1383,7 @@ void BridgedWindowCovering::ApplyPosition(uint16_t current, uint16_t target, uin
     }
     mMotion                           = motion;
 
-    ChipLogProgress(DeviceLayer, "BridgedDevice[%s]: window covering position=%u target=%u", mName,
+    DXH_LOG_INFO("BridgedDevice[%s]: window covering position=%u target=%u", mName,
                     mCurrentPositionLiftPercent100ths, mTargetPositionLiftPercent100ths);
 
     if (mChangedCallback)
@@ -1431,7 +1432,7 @@ void BridgedWindowCovering::InitializeMatterClusters()
     configStatus.Set(WindowCovering::ConfigStatus::kOperational, IsReachable());
     WindowCovering::ConfigStatusSet(endpoint, configStatus);
 
-    ChipLogProgress(DeviceLayer, "WindowCovering[%s]: endpoint %u initialized (type=%u endProductType=%u)", mName, endpoint, mType,
+    DXH_LOG_INFO("WindowCovering[%s]: endpoint %u initialized (type=%u endProductType=%u)", mName, endpoint, mType,
                     mEndProductType);
 }
 

@@ -69,6 +69,7 @@ executable("dxh-matter-bridge") {
     "../model/DeviceTypes.h",
     "../model/EntityTypes.cpp",
     "../model/EntityTypes.h",
+    "../model/ProfileTraits.h",
     "../model/ProfileValidation.cpp",
     "../model/ProfileValidation.h",
     "../model/UnitConversions.cpp",

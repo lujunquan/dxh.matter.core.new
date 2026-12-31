@@ -50,23 +50,12 @@
 #include "platform/AppConfig.h"
 #include "platform/Log.h"
 #include "platform/LogUploader.h"
+#include "TestSupport.h"
 
 namespace {
 
-int gChecks   = 0;
-int gFailures = 0;
 
-void Check(bool condition, const char * expression, const char * file, int line)
-{
-    ++gChecks;
-    if (!condition)
-    {
-        ++gFailures;
-        std::fprintf(stderr, "FAIL %s:%d: %s\n", file, line, expression);
-    }
-}
 
-#define CHECK(expr) Check((expr), #expr, __FILE__, __LINE__)
 
 namespace fs = std::filesystem;
 
@@ -511,6 +500,6 @@ int main()
     TestBackgroundThread();
     TestHttpClientEndToEnd();
 
-    std::printf("log uploader tests: %d checks, %d failure(s)\n", gChecks, gFailures);
+    std::printf("log uploader tests: %d checks, %d failure(s)\n", gChecks.load(), gFailures.load());
     return gFailures == 0 ? 0 : 1;
 }

@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-#include "duwi/NetError.h"
+#include "duwi/TransportError.h"
 
 typedef struct ssl_st SSL;
 typedef struct ssl_ctx_st SSL_CTX;

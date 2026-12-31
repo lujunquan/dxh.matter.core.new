@@ -51,6 +51,7 @@
 #include "duwi/JsonValue.h"
 #include "host/DeviceCommandBuilder.h"
 #include "model/EntityTypes.h"
+#include "TestSupport.h"
 
 namespace {
 
@@ -63,7 +64,6 @@ using dxh::host::CommandBuildErrorCodeName;
 using dxh::host::CommandBuildOptions;
 using dxh::host::CommandBuildResult;
 using dxh::host::DeviceCommandRequest;
-using dxh::host::IsGroupProfile;
 using dxh::host::MakeVentilationFanRequest;
 using dxh::host::RemoteKeyForm;
 using dxh::host::VentilationFanMode;
@@ -78,20 +78,8 @@ using dxh::model::WindowMotion;
 using Commands    = std::vector<JsonValue>;
 using BuildResult = CommandBuildResult<Commands>;
 
-int gChecks   = 0;
-int gFailures = 0;
 
-void Check(bool condition, const char * expression, const char * file, int line)
-{
-    ++gChecks;
-    if (!condition)
-    {
-        ++gFailures;
-        std::fprintf(stderr, "FAIL %s:%d: %s\n", file, line, expression);
-    }
-}
 
-#define CHECK(expression) Check((expression), #expression, __FILE__, __LINE__)
 
 std::string SerializeCommands(const Commands & commands)
 {
@@ -579,7 +567,7 @@ void TestGroupTypeCoverage()
         CHECK(*mapped == item.profile);
         CHECK(seen.insert(item.groupType).second);
         groupProfiles.insert(static_cast<int>(item.profile));
-        CHECK(IsGroupProfile(item.profile));
+        CHECK(dxh::host::IsGroupProfile(item.profile));
 
         const BuildResult result = BuildGroupCommands(item.profile, RepresentativeRequest(item.profile));
         EXPECT_COMMANDS(result, RepresentativeGolden(item.profile));
@@ -605,7 +593,7 @@ void TestGroupTypeCoverage()
     for (const ProfileId profile : kAllProfiles)
     {
         const bool expected = groupProfiles.count(static_cast<int>(profile)) != 0;
-        CHECK(IsGroupProfile(profile) == expected);
+        CHECK(dxh::host::IsGroupProfile(profile) == expected);
 
         if (!expected)
         {
@@ -620,8 +608,8 @@ void TestGroupTypeCoverage()
             EXPECT_ERROR(result, CommandBuildErrorCode::kUnsupportedProfile, "$profile");
         }
     }
-    CHECK(!IsGroupProfile(ProfileId::kUnknown));
-    CHECK(!IsGroupProfile(static_cast<ProfileId>(9999)));
+    CHECK(!dxh::host::IsGroupProfile(ProfileId::kUnknown));
+    CHECK(!dxh::host::IsGroupProfile(static_cast<ProfileId>(9999)));
 }
 
 /// Union of profiles reached through the device table, special subtypes and
@@ -1448,6 +1436,6 @@ int main()
     TestErrorNames();
     TestGroupUsesSameBuilder();
 
-    std::printf("command-builder tests: %d checks, %d failures\n", gChecks, gFailures);
+    std::printf("command-builder tests: %d checks, %d failures\n", gChecks.load(), gFailures.load());
     return gFailures == 0 ? 0 : 1;
 }

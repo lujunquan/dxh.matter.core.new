@@ -46,12 +46,13 @@ src/
 │   │                               EntityState（partial merge 语义）、SourceKey、HostAvailability
 │   ├── ProfileValidation.h/.cpp    发布前校验：必填状态、取值范围（IsStatePublishable）
 │   ├── UnitConversions.h/.cpp      规范单位 ↔ Matter 单位（温度/湿度/亮度/色温/HS 等）
+│   ├── ProfileTraits.h             profile 元数据单一来源（名称/DeviceKind/group/必填状态/命令能力）
 │   └── DeviceTypes.h               桥接设备描述：DeviceKind(25 种)、各状态 struct、
 │                                   DeviceState(variant)、DeviceDescriptor
 ├── duwi/                           SDK 无关 DUWI 协议原语（无 I/O）
 │   ├── Crypto.* / Json.* / JsonValue.*
 │   ├── Signatures.* / Mqtt.* / MqttCodec.* / MqttClient.*
-│   ├── UdpPackage.* / ApiPayloads.* / Url.* / NetError.h
+│   ├── UdpPackage.* / ApiPayloads.* / Url.* / TransportError.h
 │   ├── HttpClient.* / NetInternal.* / WebSocketClient.*
 │   └── CloudApi.*                  云 HTTP API 封装（凭据/URL 全注入）
 ├── host/                           SDK 无关主机运行时
@@ -216,6 +217,9 @@ HostRuntime::SubmitCommand
 
 ### 4.1 `src/model`
 
+- `ProfileTraits.h`：`ProfileId` 的单一元数据表，`ProfileName`、`DeviceKindForProfile`、
+  `IsGroupProfile`、`IsKnownProfile`、`SupportedCommandFields` 与 `ProfileValidation` 的必填字段
+  规则都由它派生；新增 profile 时优先只改这一处和其类型映射。
 - `EntityTypes.h`：v2 的规范实体模型。`EntityRecord` 带 `hostEpoch`、`revision`、
   `stableUid`、`sourceKey`、`present`、`name`、`profile`、`profileRevision`、
   `online`、`availability`、`state`（`std::optional` 字段组成的 partial state）、
@@ -568,3 +572,15 @@ $CT onoff toggle 1 <endpoint>
 | 本地管理接口 | `src/app/LocalAdminHttp.*`、`MatterAdmin.*`、`HostBridge.*` |
 | 桥接器节点名 | `src/bridge/BridgeNodeName.*`、`src/app/BridgeConfigurationManager.*` |
 | 启动参数/调试 | `scripts/run.sh`、`.vscode/launch.json` |
+
+## 命名约定（新增代码遵循）
+
+- 目录与命名空间对应：`src/model` → `dxh::model`、`src/duwi` → `dxh::duwi`、
+  `src/host` → `dxh::host`、`src/bridge` → `dxh::bridge`、`src/platform` → `dxh::platform`、
+  `src/app` → `dxh::app`；`platform` 保持 SDK-free，不把 SDK 依赖类放进该命名空间。
+- 文件与主类型同名：`FooBar.h` 导出 `FooBar`；纯工具函数文件用职责名（如
+  `TransportError.h` 只导出 `TransportError`/`TransportErrorKind`）。
+- 错误类型：错误枚举用 `XxxErrorCode` + `XxxErrorCodeName()`；错误详情结构用 `XxxError`；
+  操作结果用 `XxxStatus` 或 `XxxResult<T>`（新代码不再新增 `*Outcome`）。
+- 测试：断言统一用 `tests/TestSupport.h`；HostRuntime 系列共用
+  `tests/HostRuntimeTestFixture.h`；shell 依赖探测共用 `tests/lib/common.sh`。

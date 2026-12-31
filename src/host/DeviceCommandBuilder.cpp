@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "model/ProfileTraits.h"
 #include "model/UnitConversions.h"
 
 namespace dxh::host {
@@ -36,122 +37,22 @@ using BuildResult = CommandBuildResult<CommandList>;
 /// returned by SupportedFieldMask() is the per-profile capability matrix.
 enum FieldFlag : std::uint32_t
 {
-    kFieldOnOff           = 1u << 0,
-    kFieldBrightness      = 1u << 1,
-    kFieldColorTemp       = 1u << 2,
-    kFieldColor           = 1u << 3,
-    kFieldWindowMotion    = 1u << 4,
-    kFieldLift            = 1u << 5,
-    kFieldTilt            = 1u << 6,
-    kFieldHvacMode        = 1u << 7,
-    kFieldTargetTemp      = 1u << 8,
-    kFieldVentilationMode = 1u << 9,
+    kFieldOnOff           = model::Cmd(model::CommandFieldFlag::kOnOff),
+    kFieldBrightness      = model::Cmd(model::CommandFieldFlag::kBrightness),
+    kFieldColorTemp       = model::Cmd(model::CommandFieldFlag::kColorTemp),
+    kFieldColor           = model::Cmd(model::CommandFieldFlag::kColor),
+    kFieldWindowMotion    = model::Cmd(model::CommandFieldFlag::kWindowMotion),
+    kFieldLift            = model::Cmd(model::CommandFieldFlag::kLift),
+    kFieldTilt            = model::Cmd(model::CommandFieldFlag::kTilt),
+    kFieldHvacMode        = model::Cmd(model::CommandFieldFlag::kHvacMode),
+    kFieldTargetTemp      = model::Cmd(model::CommandFieldFlag::kTargetTemp),
+    kFieldVentilationMode = model::Cmd(model::CommandFieldFlag::kVentilationMode),
 };
-
-bool IsKnownProfile(ProfileId profile) noexcept
-{
-    switch (profile)
-    {
-    case ProfileId::kOnOffLight:
-    case ProfileId::kSwitch:
-    case ProfileId::kOutlet:
-    case ProfileId::kDimmableLight:
-    case ProfileId::kColorTemperatureOnlyLight:
-    case ProfileId::kDimmableColorTemperatureLight:
-    case ProfileId::kColorLight:
-    case ProfileId::kWindowCoveringPosition:
-    case ProfileId::kWindowCoveringBinary:
-    case ProfileId::kWindowCoveringHorizontalTilt:
-    case ProfileId::kWindowCoveringVerticalTilt:
-    case ProfileId::kWindowOpener:
-    case ProfileId::kThermostat:
-    case ProfileId::kHeater:
-    case ProfileId::kVentilation:
-    case ProfileId::kTemperatureSensor:
-    case ProfileId::kHumiditySensor:
-    case ProfileId::kLightSensor:
-    case ProfileId::kCarbonDioxideSensor:
-    case ProfileId::kAirQualitySensor:
-    case ProfileId::kOccupancySensor:
-    case ProfileId::kMotionSensor:
-    case ProfileId::kMultiParameterSensor:
-    case ProfileId::kRemoteSwitch:
-    case ProfileId::kRemoteLight:
-    case ProfileId::kRemoteWindow:
-    case ProfileId::kOnOffGroup:
-        return true;
-    case ProfileId::kUnknown:
-        break;
-    }
-    return false;
-}
 
 std::uint32_t SupportedFieldMask(ProfileId profile) noexcept
 {
-    switch (profile)
-    {
-    case ProfileId::kOnOffLight:
-    case ProfileId::kSwitch:
-    case ProfileId::kOutlet:
-    case ProfileId::kOnOffGroup:
-        return kFieldOnOff;
-
-    case ProfileId::kDimmableLight:
-        return kFieldOnOff | kFieldBrightness;
-
-    case ProfileId::kColorTemperatureOnlyLight:
-        return kFieldOnOff | kFieldColorTemp;
-
-    case ProfileId::kDimmableColorTemperatureLight:
-        return kFieldOnOff | kFieldBrightness | kFieldColorTemp;
-
-    case ProfileId::kColorLight:
-        // C-02: brightness lives inside the Go `color` object's "v"; hue/sat
-        // and v must always be built together.
-        return kFieldOnOff | kFieldColor | kFieldBrightness;
-
-    case ProfileId::kWindowCoveringPosition:
-    case ProfileId::kWindowOpener:
-        return kFieldWindowMotion | kFieldLift;
-
-    case ProfileId::kWindowCoveringBinary:
-        // "no percent" subtype: direction only, no control_percent / tilt.
-        return kFieldWindowMotion;
-
-    case ProfileId::kWindowCoveringHorizontalTilt:
-    case ProfileId::kWindowCoveringVerticalTilt:
-        return kFieldWindowMotion | kFieldLift | kFieldTilt;
-
-    case ProfileId::kThermostat:
-    case ProfileId::kHeater:
-        return kFieldOnOff | kFieldHvacMode | kFieldTargetTemp;
-
-    case ProfileId::kVentilation:
-        return kFieldOnOff | kFieldVentilationMode;
-
-    case ProfileId::kRemoteSwitch:
-    case ProfileId::kRemoteLight:
-        return kFieldOnOff;
-
-    case ProfileId::kRemoteWindow:
-        return kFieldWindowMotion;
-
-    case ProfileId::kTemperatureSensor:
-    case ProfileId::kHumiditySensor:
-    case ProfileId::kLightSensor:
-    case ProfileId::kCarbonDioxideSensor:
-    case ProfileId::kAirQualitySensor:
-    case ProfileId::kOccupancySensor:
-    case ProfileId::kMotionSensor:
-    case ProfileId::kMultiParameterSensor:
-        return 0;
-
-    case ProfileId::kUnknown:
-        break;
-    }
-    return 0;
+    return model::SupportedCommandFields(profile);
 }
-
 bool IsRemoteProfile(ProfileId profile) noexcept
 {
     return profile == ProfileId::kRemoteSwitch || profile == ProfileId::kRemoteLight || profile == ProfileId::kRemoteWindow;
@@ -231,7 +132,7 @@ std::optional<std::string_view> ThermostatModeText(HvacMode mode) noexcept
 
 BuildResult BuildCore(ProfileId profile, const DeviceCommandRequest & request, const CommandBuildOptions & options)
 {
-    if (!IsKnownProfile(profile))
+    if (!model::IsKnownProfile(profile))
     {
         return Failure(CommandBuildErrorCode::kUnknownProfile, "$profile",
                        "unknown ProfileId " + std::to_string(static_cast<std::uint16_t>(profile)));
@@ -652,25 +553,8 @@ std::string CommandBuildError::ToString() const
 
 bool IsGroupProfile(ProfileId profile) noexcept
 {
-    switch (profile)
-    {
-    case ProfileId::kDimmableLight:
-    case ProfileId::kColorTemperatureOnlyLight:
-    case ProfileId::kDimmableColorTemperatureLight:
-    case ProfileId::kColorLight:
-    case ProfileId::kWindowCoveringPosition:
-    case ProfileId::kWindowCoveringHorizontalTilt:
-    case ProfileId::kWindowCoveringVerticalTilt:
-    case ProfileId::kSwitch:
-    case ProfileId::kThermostat:
-    case ProfileId::kHeater:
-    case ProfileId::kOnOffGroup:
-        return true;
-    default:
-        return false;
-    }
+    return model::IsGroupProfile(profile);
 }
-
 CommandBuildResult<std::vector<duwi::JsonValue>> BuildDeviceCommands(ProfileId profile, const DeviceCommandRequest & request,
                                                                      const CommandBuildOptions & options)
 {
@@ -685,7 +569,7 @@ CommandBuildResult<std::vector<duwi::JsonValue>> BuildDeviceCommands(ProfileId p
 CommandBuildResult<std::vector<duwi::JsonValue>> BuildGroupCommands(ProfileId profile, const DeviceCommandRequest & request,
                                                                     const CommandBuildOptions & options)
 {
-    if (IsKnownProfile(profile) && !IsGroupProfile(profile))
+    if (model::IsKnownProfile(profile) && !::dxh::host::IsGroupProfile(profile))
     {
         return Failure(CommandBuildErrorCode::kUnsupportedProfile, "$profile",
                        std::string("profile ") + model::ProfileName(profile) + " is not a group profile");

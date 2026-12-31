@@ -1668,6 +1668,7 @@ void HostRuntime::ApplyMqttMessageStateLocked(const MqttCloudMessage & message, 
 
     const duwi::JsonValue & command = *parsed;
     const std::string traceId         = JsonStringField(command, "traceId");
+    const platform::ScopedTraceId traceScope(std::string("mqtt:") + traceId);
     const duwi::JsonValue * dataField = command.Find("data");
     if (dataField == nullptr || !dataField->IsObject())
     {
@@ -1676,6 +1677,7 @@ void HostRuntime::ApplyMqttMessageStateLocked(const MqttCloudMessage & message, 
         return;
     }
     ++stats.commandsSeen;
+    DXH_LOG_INFO("mqtt: command topic=%s traceId=%s", MqttCloudTopicName(message.topic), traceId.c_str());
 
     switch (message.topic)
     {

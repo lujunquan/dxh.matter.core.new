@@ -5,6 +5,8 @@
 
 #include "platform/OtaInstaller.h"
 
+#include "platform/Log.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -718,6 +720,8 @@ bool OtaInstaller::Stage(const OtaManifest & manifest, const OtaImageReader & re
             *statusOut = status;
         }
         return ok;
+
+        if (ok) { DXH_LOG_INFO("ota: Stage succeeded"); } else { DXH_LOG_ERROR("ota: Stage failed (code=%u): %s", static_cast<unsigned>(status.code), status.detail.c_str()); }
     };
 
     if (!ValidateOptions(mRootDirectory, mOptions, status))
@@ -989,6 +993,8 @@ bool OtaInstaller::Activate(const std::string & releaseId, OtaStatus * statusOut
             *statusOut = status;
         }
         return ok;
+
+        if (ok) { DXH_LOG_INFO("ota: Activate succeeded"); } else { DXH_LOG_ERROR("ota: Activate failed (code=%u): %s", static_cast<unsigned>(status.code), status.detail.c_str()); }
     };
 
     if (!ValidateOptions(mRootDirectory, mOptions, status))
@@ -1116,6 +1122,8 @@ bool OtaInstaller::ConfirmHealthy(OtaStatus * statusOut)
             *statusOut = status;
         }
         return ok;
+
+        if (ok) { DXH_LOG_INFO("ota: ConfirmHealthy succeeded"); } else { DXH_LOG_ERROR("ota: ConfirmHealthy failed (code=%u): %s", static_cast<unsigned>(status.code), status.detail.c_str()); }
     };
 
     if (!ValidateOptions(mRootDirectory, mOptions, status))
@@ -1179,6 +1187,8 @@ bool OtaInstaller::Rollback(OtaStatus * statusOut)
             *statusOut = status;
         }
         return ok;
+
+        if (ok) { DXH_LOG_INFO("ota: Rollback succeeded"); } else { DXH_LOG_ERROR("ota: Rollback failed (code=%u): %s", static_cast<unsigned>(status.code), status.detail.c_str()); }
     };
 
     if (!ValidateOptions(mRootDirectory, mOptions, status))
@@ -1260,6 +1270,8 @@ OtaBootResult OtaInstaller::RecoverAtBoot()
         result.releaseId.clear();
         result.trialBootCount = 0;
         result.status         = std::move(errorStatus);
+        DXH_LOG_ERROR("ota: boot recovery failed (code=%u): %s", static_cast<unsigned>(result.status.code),
+                      result.status.detail.c_str());
         return result;
     };
 

@@ -5,7 +5,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `NetError.h` | `TransportErrorKind` / `TransportError`（两个客户端共用的错误类型） |
+| `TransportError.h` | `TransportErrorKind` / `TransportError`（两个客户端共用的错误类型） |
 | `Url.h/.cpp` | `Url`、`ParseUrl`、`QueryEscape`、`PathEscape`、`EncodeQuery` |
 | `HttpClient.h/.cpp` | 阻塞 HTTP/1.1 客户端（http/https，GET/POST/PUT/DELETE 及任意 token 方法） |
 | `WebSocketClient.h/.cpp` | 阻塞 RFC 6455 客户端（ws/wss） |
@@ -99,7 +99,7 @@ class WebSocketClient {
 `TransportError{kind, systemError, message}`、枚举 `TransportErrorKind`
 （`InvalidArgument, UnsupportedScheme, DnsFailure, ConnectFailed, TlsFailure, Timeout,
 WriteFailed, ReadFailed, ConnectionClosed, ProtocolError, ResponseTooLarge,
-MessageTooLarge, NotConnected, Internal`）与 `ToString()` 在 `NetError.h`。
+MessageTooLarge, NotConnected, Internal`）与 `ToString()` 在 `TransportError.h`。
 
 ## 行为约定（集成者必读）
 

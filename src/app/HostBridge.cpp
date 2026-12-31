@@ -261,8 +261,9 @@ std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
     const std::optional<platform::HostConfig> hostConfig = platform::LoadDefaultHostConfig(&hostError);
     if (!hostConfig.has_value())
     {
-        ChipLogError(AppServer, "HostConfig not loadable (LoadDefaultHostConfig: code=%u field=%s detail=%s)",
-                     static_cast<unsigned>(hostError.code), hostError.field.c_str(), hostError.detail.c_str());
+        platform::LogBootstrap("HostConfig not loadable (LoadDefaultHostConfig: code=%u field=%s detail=%s)",
+                               static_cast<unsigned>(hostError.code), hostError.field.c_str(),
+                               hostError.detail.c_str());
         return nullptr;
     }
 
@@ -271,9 +272,9 @@ std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
     const std::optional<platform::AppConfig> appConfig = platform::LoadAppConfigFile(appConfigPath, &appError);
     if (!appConfig.has_value())
     {
-        ChipLogError(AppServer, "AppConfig not loadable at %s (code=%u section=%s field=%s detail=%s)",
-                     appConfigPath.c_str(), static_cast<unsigned>(appError.code), appError.section.c_str(),
-                     appError.field.c_str(), appError.detail.c_str());
+        platform::LogBootstrap("AppConfig not loadable at %s (code=%u section=%s field=%s detail=%s)",
+                               appConfigPath.c_str(), static_cast<unsigned>(appError.code),
+                               appError.section.c_str(), appError.field.c_str(), appError.detail.c_str());
         return nullptr;
     }
 
@@ -296,7 +297,7 @@ std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
     }
     else
     {
-        ChipLogError(AppServer, "AppConfig logHttpClientConfig is missing or unusable; HTTP log upload stays disabled");
+        DXH_LOG_ERROR("AppConfig logHttpClientConfig is missing or unusable; HTTP log upload stays disabled");
     }
 
     host::HostRuntimeOptions options = host::MakeHostRuntimeOptions(*hostConfig, *appConfig);
@@ -304,7 +305,7 @@ std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
     {
         std::string mqttError;
         (void) host::MakeMqttCloudServiceOptions(*hostConfig, *appConfig, &mqttError);
-        ChipLogError(AppServer, "AppConfig duwiMqttBrokerConfig is unusable (%s); MQTT cloud channel stays disabled",
+        DXH_LOG_ERROR("AppConfig duwiMqttBrokerConfig is unusable (%s); MQTT cloud channel stays disabled",
                      mqttError.c_str());
     }
 
@@ -327,14 +328,13 @@ std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
         }
         else if (configuredPort != 0)
         {
-            ChipLogError(AppServer,
-                         "AppConfig systemConfig.httpServiceListenPort=%d is not a valid TCP port; local admin HTTP "
+            DXH_LOG_ERROR("AppConfig systemConfig.httpServiceListenPort=%d is not a valid TCP port; local admin HTTP "
                          "stays disabled",
                          configuredPort);
         }
     }
 
-    ChipLogProgress(AppServer, "HostConfig + AppConfig loaded (appConfig=%s stateStore=%s); starting the real HostRuntime path",
+    DXH_LOG_INFO("HostConfig + AppConfig loaded (appConfig=%s stateStore=%s); starting the real HostRuntime path",
                     appConfigPath.c_str(), options.stateStorePath.c_str());
 
     return std::shared_ptr<HostBridge>(new HostBridge(std::move(options), adminHttpPort,
@@ -358,7 +358,7 @@ bool HostBridge::Start()
         platform::OtaBootGateOptions otaOptions = platform::OtaBootGateOptionsFromEnvironment();
         if (!otaOptions.rootDirectory.empty())
         {
-            ChipLogProgress(AppServer, "OTA boot recovery enabled: DXH_OTA_ROOT=%s trialConfirmDelayMs=%lld",
+            DXH_LOG_INFO("OTA boot recovery enabled: DXH_OTA_ROOT=%s trialConfirmDelayMs=%lld",
                             otaOptions.rootDirectory.c_str(), static_cast<long long>(otaOptions.trialConfirmDelay.count()));
             mOtaGate = std::make_unique<platform::OtaBootGate>(std::move(otaOptions));
         }
@@ -369,7 +369,7 @@ bool HostBridge::Start()
         mThread = std::thread(&HostBridge::ThreadMain, this);
     } catch (const std::exception & error)
     {
-        ChipLogError(AppServer, "Could not start the HostRuntime worker thread: %s", error.what());
+        DXH_LOG_ERROR("Could not start the HostRuntime worker thread: %s", error.what());
         return false;
     }
     mStarted.store(true);
@@ -391,13 +391,13 @@ bool HostBridge::Start()
         auto uploader = std::make_unique<platform::LogUploader>(*mLogUploaderOptions);
         if (uploader->Start())
         {
-            ChipLogProgress(AppServer, "Log uploader started: %s",
+            DXH_LOG_INFO("Log uploader started: %s",
                             platform::BuildLogUploadUrl(*mLogUploaderOptions).c_str());
             mLogUploader = std::move(uploader);
         }
         else
         {
-            ChipLogError(AppServer, "Could not start the log uploader thread; HTTP log upload stays disabled");
+            DXH_LOG_ERROR("Could not start the log uploader thread; HTTP log upload stays disabled");
         }
     }
 
@@ -408,7 +408,7 @@ bool HostBridge::Start()
     UpdateAdminMatterStatus();
     if (!StartAdminHttp())
     {
-        ChipLogProgress(AppServer, "Local admin HTTP is not running for this HostBridge instance");
+        DXH_LOG_INFO("Local admin HTTP is not running for this HostBridge instance");
     }
     return true;
 }
@@ -531,7 +531,7 @@ void HostBridge::PostApply(std::vector<host::StoredEndpointPublication> publicat
     auto * batch = Platform::New<PostedApply>();
     if (batch == nullptr)
     {
-        ChipLogError(AppServer, "HostBridge: out of memory while posting a host snapshot to the Matter thread");
+        DXH_LOG_ERROR("HostBridge: out of memory while posting a host snapshot to the Matter thread");
         return;
     }
     batch->owner                  = shared_from_this();
@@ -544,7 +544,7 @@ void HostBridge::PostApply(std::vector<host::StoredEndpointPublication> publicat
     if (err != CHIP_NO_ERROR)
     {
         Platform::Delete(batch);
-        ChipLogError(AppServer, "HostBridge: ScheduleWork(ApplyPostedBatch) failed: %" CHIP_ERROR_FORMAT, err.Format());
+        DXH_LOG_ERROR("HostBridge: ScheduleWork(ApplyPostedBatch) failed: %" CHIP_ERROR_FORMAT, err.Format());
     }
 }
 
@@ -576,12 +576,12 @@ void HostBridge::ApplyPostedBatch(intptr_t context)
             else
             {
                 ++failed;
-                ChipLogError(AppServer, "Endpoint publication %s -> endpoint %u (active=%d) not restored: %s",
+                DXH_LOG_ERROR("Endpoint publication %s -> endpoint %u (active=%d) not restored: %s",
                              model::ToUniqueId(publication.stableUid).c_str(), publication.endpointId, publication.active ? 1 : 0,
                              RestoreResultName(result));
             }
         }
-        ChipLogProgress(AppServer, "Restored %zu endpoint publication row(s) into the endpointId allocator (%zu failed)", restored,
+        DXH_LOG_INFO("Restored %zu endpoint publication row(s) into the endpointId allocator (%zu failed)", restored,
                         failed);
     }
 
@@ -594,10 +594,9 @@ void HostBridge::ApplyPostedBatch(intptr_t context)
         // the endpoints removed here so stale activations/retirements are not
         // written after the reset.
         (void) bridge::BridgeEndpointManager::Instance().TakePendingEndpointPublicationChanges();
-        ChipLogProgress(AppServer, "Endpoint id allocator reset after complete snapshot removal");
+        DXH_LOG_INFO("Endpoint id allocator reset after complete snapshot removal");
     }
-    ChipLogProgress(AppServer,
-                    "Applied host snapshot to MatterRuntime: added=%u updated=%u removed=%u unchanged=%u unsupported=%u "
+    DXH_LOG_INFO("Applied host snapshot to MatterRuntime: added=%u updated=%u removed=%u unchanged=%u unsupported=%u "
                     "skippedUnpublishable=%u stale=%u failed=%u%s",
                     stats.added, stats.updated, stats.removed, stats.unchanged, stats.unsupported, stats.skippedUnpublishable,
                     stats.stale, stats.failed, stats.notInitialized ? " (MatterRuntime not initialized; nothing applied)" : "");
@@ -616,7 +615,7 @@ bool HostBridge::EnqueueCommand(const bridge::MatterRuntime::CommandRequest & re
         !request.windowMotion.has_value() && !request.hvacMode.has_value() &&
         !request.targetTemperatureCentiC.has_value() && !request.ventilationMode.has_value())
     {
-        ChipLogError(AppServer, "HostBridge: empty Matter command for %s rejected", model::ToUniqueId(request.stableUid).c_str());
+        DXH_LOG_ERROR("HostBridge: empty Matter command for %s rejected", model::ToUniqueId(request.stableUid).c_str());
         return false;
     }
 
@@ -624,7 +623,7 @@ bool HostBridge::EnqueueCommand(const bridge::MatterRuntime::CommandRequest & re
         std::lock_guard<std::mutex> lock(mMutex);
         if (mStopRequested.load() || mCommandQueue.size() >= kMaxQueuedCommands)
         {
-            ChipLogError(AppServer, "HostBridge: command queue full or stopping; rejecting command for %s",
+            DXH_LOG_ERROR("HostBridge: command queue full or stopping; rejecting command for %s",
                          model::ToUniqueId(request.stableUid).c_str());
             return false;
         }
@@ -706,8 +705,7 @@ void HostBridge::FlushPublicationQueue()
             if (!mPublicationFailureLogged)
             {
                 mPublicationFailureLogged = true;
-                ChipLogError(AppServer,
-                             "Endpoint publication persist failed for %s -> endpoint %u (active=%d): %s (%s); will retry",
+                DXH_LOG_ERROR("Endpoint publication persist failed for %s -> endpoint %u (active=%d): %s (%s); will retry",
                              model::ToUniqueId(pending[saved].stableUid).c_str(), pending[saved].endpointId,
                              pending[saved].active ? 1 : 0, host::StateStoreErrorName(status.code), status.detail.c_str());
             }
@@ -716,9 +714,9 @@ void HostBridge::FlushPublicationQueue()
         if (mPublicationFailureLogged)
         {
             mPublicationFailureLogged = false;
-            ChipLogProgress(AppServer, "Endpoint publication persistence recovered");
+            DXH_LOG_INFO("Endpoint publication persistence recovered");
         }
-        ChipLogDetail(AppServer, "Persisted endpoint publication %s -> endpoint %u (active=%d)",
+        DXH_LOG_DEBUG("Persisted endpoint publication %s -> endpoint %u (active=%d)",
                       model::ToUniqueId(pending[saved].stableUid).c_str(), pending[saved].endpointId,
                       pending[saved].active ? 1 : 0);
     }
@@ -788,18 +786,18 @@ void HostBridge::SubmitQueuedCommand(const bridge::MatterRuntime::CommandRequest
     const std::string requestId = mRuntime->SubmitCommand(std::move(hostRequest), [](const host::HostCommandResult & result) {
         if (result.ok())
         {
-            ChipLogProgress(AppServer, "Host command %s accepted (state follows the host snapshot/events)",
+            DXH_LOG_INFO("Host command %s accepted (state follows the host snapshot/events)",
                             result.requestId.c_str());
         }
         else
         {
-            ChipLogError(AppServer, "Host command %s failed: %s%s%s", result.requestId.c_str(),
+            DXH_LOG_ERROR("Host command %s failed: %s%s%s", result.requestId.c_str(),
                          host::HostCommandStatusName(result.status), result.detail.empty() ? "" : ": ", result.detail.c_str());
         }
     });
     if (requestId.empty())
     {
-        ChipLogError(AppServer, "HostRuntime::SubmitCommand() rejected a Matter command for %s (runtime not ready/busy)",
+        DXH_LOG_ERROR("HostRuntime::SubmitCommand() rejected a Matter command for %s (runtime not ready/busy)",
                      model::ToUniqueId(request.stableUid).c_str());
     }
 }
@@ -818,8 +816,7 @@ bool HostBridge::StartAdminHttp()
 {
     if (mAdminHttpPort == 0)
     {
-        ChipLogProgress(AppServer,
-                        "Local admin HTTP disabled: AppConfig systemConfig.httpServiceListenPort is not configured");
+        DXH_LOG_INFO("Local admin HTTP disabled: AppConfig systemConfig.httpServiceListenPort is not configured");
         return false;
     }
     // DXH_ADMIN_TOKEN is optional: when set, all admin routes require a
@@ -850,11 +847,11 @@ bool HostBridge::StartAdminHttp()
     auto server = std::make_unique<LocalAdminHttp>(std::move(options), std::move(callbacks));
     if (!server->Start())
     {
-        ChipLogError(AppServer, "Local admin HTTP could not start on %s:%u: %s", bindAddress.c_str(),
+        DXH_LOG_ERROR("Local admin HTTP could not start on %s:%u: %s", bindAddress.c_str(),
                      static_cast<unsigned>(mAdminHttpPort), server->LastError().c_str());
         return false;
     }
-    ChipLogProgress(AppServer, "Local admin HTTP listening on %s:%u (%s)", bindAddress.c_str(),
+    DXH_LOG_INFO("Local admin HTTP listening on %s:%u (%s)", bindAddress.c_str(),
                     static_cast<unsigned>(server->BoundPort()),
                     authRequired ? "bearer authentication required" : "no authentication");
     mAdminHttp = std::move(server);
@@ -890,12 +887,12 @@ LocalAdminCommissioningOutcome HostBridge::AdminCommissioningAction(const LocalA
     // never part of this line; the timeout and the SDK error are not secret.
     if (result.error == MatterAdminError::kNone)
     {
-        ChipLogProgress(AppServer, "Local admin HTTP: commissioning-window %s (timeoutSeconds=%u) succeeded",
+        DXH_LOG_INFO("Local admin HTTP: commissioning-window %s (timeoutSeconds=%u) succeeded",
                         opening ? "open" : "close", static_cast<unsigned>(request.timeoutSeconds));
     }
     else
     {
-        ChipLogError(AppServer, "Local admin HTTP: commissioning-window %s (timeoutSeconds=%u) failed: %s%s%s",
+        DXH_LOG_ERROR("Local admin HTTP: commissioning-window %s (timeoutSeconds=%u) failed: %s%s%s",
                      opening ? "open" : "close", static_cast<unsigned>(request.timeoutSeconds),
                      MatterAdminErrorName(result.error), result.detail.empty() ? "" : " - ", result.detail.c_str());
     }
@@ -934,12 +931,12 @@ LocalAdminFabricRemoveOutcome HostBridge::AdminFabricRemove(const LocalAdminFabr
     MapMatterAdminError(result.error, outcome.httpStatus, outcome.error);
     if (result.error == MatterAdminError::kNone)
     {
-        ChipLogProgress(AppServer, "Local admin HTTP: removed Matter fabric %u (%u fabric(s) remain)",
+        DXH_LOG_INFO("Local admin HTTP: removed Matter fabric %u (%u fabric(s) remain)",
                         static_cast<unsigned>(request.fabricIndex), static_cast<unsigned>(result.remainingFabricCount));
     }
     else
     {
-        ChipLogError(AppServer, "Local admin HTTP: remove Matter fabric %u failed: %s%s%s",
+        DXH_LOG_ERROR("Local admin HTTP: remove Matter fabric %u failed: %s%s%s",
                      static_cast<unsigned>(request.fabricIndex), MatterAdminErrorName(result.error),
                      result.detail.empty() ? "" : " - ", result.detail.c_str());
     }
@@ -966,12 +963,12 @@ LocalAdminFactoryResetOutcome HostBridge::AdminFactoryReset()
                              "platform-specific (no-op on Darwin). Host entity state, endpoint publication registry, "
                              "endpoint-id history and cloud binding are NOT cleared";
         }
-        ChipLogProgress(AppServer, "Local admin HTTP: Matter factory reset scheduled; fabric table cleared=%d count=%u",
+        DXH_LOG_INFO("Local admin HTTP: Matter factory reset scheduled; fabric table cleared=%d count=%u",
                         outcome.fabricTableCleared ? 1 : 0, static_cast<unsigned>(outcome.fabricCount));
     }
     else
     {
-        ChipLogError(AppServer, "Local admin HTTP: Matter factory reset failed: %s%s%s", MatterAdminErrorName(result.error),
+        DXH_LOG_ERROR("Local admin HTTP: Matter factory reset failed: %s%s%s", MatterAdminErrorName(result.error),
                      result.detail.empty() ? "" : " - ", result.detail.c_str());
     }
     return outcome;
@@ -1050,13 +1047,13 @@ void HostBridge::RetrySynchronize()
     if (!sync.ok())
     {
         mNextSyncAttempt = std::chrono::steady_clock::now() + kSyncRetryInterval;
-        ChipLogError(AppServer, "HostRuntime re-synchronization failed: %s (%s); retrying in 30 s",
+        DXH_LOG_ERROR("HostRuntime re-synchronization failed: %s (%s); retrying in 30 s",
                      host::HostRuntimeErrorCodeName(sync.status.code), sync.status.detail.c_str());
         return;
     }
 
     mSyncedOk = true;
-    ChipLogProgress(AppServer, "HostRuntime re-synchronization succeeded: devices=%zu groups=%zu revision=%llu",
+    DXH_LOG_INFO("HostRuntime re-synchronization succeeded: devices=%zu groups=%zu revision=%llu",
                     sync.stats.devicesListed, sync.stats.groupsListed, static_cast<unsigned long long>(sync.snapshotRevision));
     PostApply({}, mRuntime->Snapshot());
 }
@@ -1066,7 +1063,7 @@ void HostBridge::SynchronizeFromMqtt()
     const host::HostRuntimeSyncResult sync = mRuntime->SynchronizeOnce();
     if (!sync.ok())
     {
-        ChipLogError(AppServer, "MQTT-triggered device re-synchronization failed: %s (%s)",
+        DXH_LOG_ERROR("MQTT-triggered device re-synchronization failed: %s (%s)",
                      host::HostRuntimeErrorCodeName(sync.status.code), sync.status.detail.c_str());
         if (!mSyncedOk)
         {
@@ -1075,8 +1072,7 @@ void HostBridge::SynchronizeFromMqtt()
         return;
     }
     mSyncedOk = true;
-    ChipLogProgress(AppServer,
-                    "MQTT-triggered device re-synchronization succeeded: devices=%zu groups=%zu revision=%llu",
+    DXH_LOG_INFO("MQTT-triggered device re-synchronization succeeded: devices=%zu groups=%zu revision=%llu",
                     sync.stats.devicesListed, sync.stats.groupsListed,
                     static_cast<unsigned long long>(sync.snapshotRevision));
     PostApply({}, mRuntime->Snapshot());
@@ -1088,6 +1084,8 @@ void HostBridge::PollHostOnce()
     {
         return;
     }
+    static std::atomic<std::uint64_t> pollSequence{ 0 };
+    const platform::ScopedTraceId pollTrace("hostd:" + std::to_string(++pollSequence));
 
     // Host worker tick: confirms a healthy trial candidate once its delay has
     // elapsed (no-op when the optional OTA gate is not configured).
@@ -1113,7 +1111,7 @@ void HostBridge::PollHostOnce()
         const host::HostRuntimeStatus flushStatus = mRuntime->FlushPendingWrites();
         if (!flushStatus.ok())
         {
-            ChipLogError(AppServer, "HostRuntime pending-write flush failed: %s (%s)",
+            DXH_LOG_ERROR("HostRuntime pending-write flush failed: %s (%s)",
                          host::HostRuntimeErrorCodeName(flushStatus.code), flushStatus.detail.c_str());
         }
     }
@@ -1121,14 +1119,14 @@ void HostBridge::PollHostOnce()
     const host::HostRuntimeRpsResult rps = mRuntime->DrainRpsEvents();
     if (!rps.ok())
     {
-        ChipLogError(AppServer, "HostRuntime RPS drain failed: %s (%s)", host::HostRuntimeErrorCodeName(rps.status.code),
+        DXH_LOG_ERROR("HostRuntime RPS drain failed: %s (%s)", host::HostRuntimeErrorCodeName(rps.status.code),
                      rps.status.detail.c_str());
     }
 
     const host::HostRuntimeLanResult lan = mRuntime->DrainLanEvents();
     if (!lan.ok())
     {
-        ChipLogError(AppServer, "HostRuntime LAN drain failed: %s (%s)", host::HostRuntimeErrorCodeName(lan.status.code),
+        DXH_LOG_ERROR("HostRuntime LAN drain failed: %s (%s)", host::HostRuntimeErrorCodeName(lan.status.code),
                      lan.status.detail.c_str());
     }
 
@@ -1137,14 +1135,14 @@ void HostBridge::PollHostOnce()
         const host::HostRuntimeMqttResult mqtt = mRuntime->DrainMqttEvents();
         if (!mqtt.ok())
         {
-            ChipLogError(AppServer, "HostRuntime MQTT drain failed: %s (%s)",
+            DXH_LOG_ERROR("HostRuntime MQTT drain failed: %s (%s)",
                          host::HostRuntimeErrorCodeName(mqtt.status.code), mqtt.status.detail.c_str());
         }
         else
         {
             for (const std::string & warning : mqtt.warnings)
             {
-                ChipLogDetail(AppServer, "MQTT: %s", warning.c_str());
+                DXH_LOG_DEBUG("MQTT: %s", warning.c_str());
             }
         }
         if (mqtt.resyncRequested)
@@ -1159,13 +1157,13 @@ void HostBridge::PollHostOnce()
             const host::HostRuntimeStatus cleared = mRuntime->ClearHostEntities(clearBinding);
             if (!cleared.ok())
             {
-                ChipLogError(AppServer, "MQTT %s: clearing host entities failed: %s (%s)",
+                DXH_LOG_ERROR("MQTT %s: clearing host entities failed: %s (%s)",
                              clearBinding ? "terminal_unbind/terminal_clear" : "device_clear",
                              host::HostRuntimeErrorCodeName(cleared.code), cleared.detail.c_str());
             }
             else
             {
-                ChipLogProgress(AppServer, "MQTT %s: cleared host entities (binding=%d); removing endpoints and resetting Matter fabrics",
+                DXH_LOG_INFO("MQTT %s: cleared host entities (binding=%d); removing endpoints and resetting Matter fabrics",
                                 clearBinding ? "terminal_unbind/terminal_clear" : "device_clear", clearBinding ? 1 : 0);
                 mProfileCache.clear();
                 {
@@ -1179,13 +1177,13 @@ void HostBridge::PollHostOnce()
                 const MatterAdminResult reset = MatterAdmin::Instance().FactoryReset();
                 if (reset.error != MatterAdminError::kNone)
                 {
-                    ChipLogError(AppServer, "MQTT %s: Matter fabric reset failed (%s): %s",
+                    DXH_LOG_ERROR("MQTT %s: Matter fabric reset failed (%s): %s",
                                  clearBinding ? "terminal_unbind/terminal_clear" : "device_clear",
                                  MatterAdminErrorName(reset.error), reset.detail.c_str());
                 }
                 else
                 {
-                    ChipLogProgress(AppServer, "MQTT %s: Matter fabrics cleared (remaining=%u)",
+                    DXH_LOG_INFO("MQTT %s: Matter fabrics cleared (remaining=%u)",
                                     clearBinding ? "terminal_unbind/terminal_clear" : "device_clear",
                                     static_cast<unsigned>(reset.fabricCount));
                 }
@@ -1196,11 +1194,11 @@ void HostBridge::PollHostOnce()
             const platform::HostPowerStatus reboot = platform::RequestSystemReboot();
             if (!reboot.ok)
             {
-                ChipLogError(AppServer, "MQTT terminal_reboot failed: %s", reboot.detail.c_str());
+                DXH_LOG_ERROR("MQTT terminal_reboot failed: %s", reboot.detail.c_str());
             }
             else
             {
-                ChipLogProgress(AppServer, "MQTT terminal_reboot: system reboot requested");
+                DXH_LOG_INFO("MQTT terminal_reboot: system reboot requested");
             }
         }
         if (mqtt.otaUpgradeUrl.has_value())
@@ -1236,7 +1234,7 @@ void HostBridge::StartCloudOtaUpgrade(const std::string & version, const std::st
         std::lock_guard<std::mutex> lock(mOtaUpgradeMutex);
         if (mOtaUpgradeRunning)
         {
-            ChipLogError(AppServer, "OTA: cloud upgrade already in progress; ignoring version=%s", version.c_str());
+            DXH_LOG_ERROR("OTA: cloud upgrade already in progress; ignoring version=%s", version.c_str());
             return;
         }
     }
@@ -1249,7 +1247,7 @@ void HostBridge::StartCloudOtaUpgrade(const std::string & version, const std::st
         mOtaUpgradeRunning = true;
         mOtaExitRequested  = false;
     }
-    ChipLogProgress(AppServer, "OTA: starting cloud upgrade to version=%s url=%s", version.c_str(), url.c_str());
+    DXH_LOG_INFO("OTA: starting cloud upgrade to version=%s url=%s", version.c_str(), url.c_str());
     try
     {
         mOtaUpgradeThread = std::thread(&HostBridge::RunCloudOtaUpgrade, this, version, url);
@@ -1258,12 +1256,13 @@ void HostBridge::StartCloudOtaUpgrade(const std::string & version, const std::st
     {
         std::lock_guard<std::mutex> lock(mOtaUpgradeMutex);
         mOtaUpgradeRunning = false;
-        ChipLogError(AppServer, "OTA: could not start the cloud upgrade worker thread");
+        DXH_LOG_ERROR("OTA: could not start the cloud upgrade worker thread");
     }
 }
 
 void HostBridge::RunCloudOtaUpgrade(std::string version, std::string url)
 {
+    const platform::ScopedTraceId otaTrace("ota:" + version);
     platform::OtaCloudUpgradeOptions options;
     const char * root = std::getenv("DXH_OTA_ROOT");
     if (root != nullptr && root[0] != '\0')
@@ -1279,12 +1278,12 @@ void HostBridge::RunCloudOtaUpgrade(std::string version, std::string url)
     const platform::OtaCloudUpgradeResult result = platform::DownloadAndInstallOtaPackage(options);
     if (!result.ok)
     {
-        ChipLogError(AppServer, "OTA: cloud upgrade failed: %s", result.error.c_str());
+        DXH_LOG_ERROR("OTA: cloud upgrade failed: %s", result.error.c_str());
         std::lock_guard<std::mutex> lock(mOtaUpgradeMutex);
         mOtaUpgradeRunning = false;
         return;
     }
-    ChipLogProgress(AppServer, "OTA: cloud upgrade activated release %s; restarting in 2 s", result.releaseId.c_str());
+    DXH_LOG_INFO("OTA: cloud upgrade activated release %s; restarting in 2 s", result.releaseId.c_str());
     std::this_thread::sleep_for(std::chrono::seconds(2));
     {
         std::lock_guard<std::mutex> lock(mOtaUpgradeMutex);
@@ -1351,12 +1350,12 @@ void HostBridge::PollOtaConfirmation()
     const platform::OtaBootGate::PollOutcome outcome = mOtaGate->PollConfirmation(std::chrono::steady_clock::now(), &otaStatus);
     if (outcome == platform::OtaBootGate::PollOutcome::kConfirmed)
     {
-        ChipLogProgress(AppServer, "OTA: release %s confirmed healthy", mOtaGate->Result().releaseId.c_str());
+        DXH_LOG_INFO("OTA: release %s confirmed healthy", mOtaGate->Result().releaseId.c_str());
         UpdateAdminOtaStatus();
     }
     else if (outcome == platform::OtaBootGate::PollOutcome::kConfirmationFailed)
     {
-        ChipLogError(AppServer, "OTA: ConfirmHealthy failed (%s: %s); the boot count will roll the trial back after a restart",
+        DXH_LOG_ERROR("OTA: ConfirmHealthy failed (%s: %s); the boot count will roll the trial back after a restart",
                      platform::OtaErrorName(otaStatus.code), otaStatus.detail.c_str());
         UpdateAdminOtaStatus();
     }
@@ -1387,8 +1386,7 @@ void HostBridge::UpdateAdminOtaStatus()
 
 void HostBridge::RequestMatterEventLoopStop(const char * reason)
 {
-    ChipLogError(AppServer,
-                 "OTA: posting a Matter event-loop stop request (%s); the process must exit so the service manager "
+    DXH_LOG_ERROR("OTA: posting a Matter event-loop stop request (%s); the process must exit so the service manager "
                  "restarts the binary from <root>/current",
                  reason);
     // Called from the host worker thread.  ScheduleLambda posts to the Matter
@@ -1411,27 +1409,25 @@ void HostBridge::ThreadMain()
             switch (ota.action)
             {
             case platform::OtaBootAction::kNoRelease:
-                ChipLogProgress(AppServer, "OTA: no installed release; continuing with the bundled binary");
+                DXH_LOG_INFO("OTA: no installed release; continuing with the bundled binary");
                 break;
             case platform::OtaBootAction::kBootConfirmed:
-                ChipLogProgress(AppServer, "OTA: current release %s is confirmed", ota.releaseId.c_str());
+                DXH_LOG_INFO("OTA: current release %s is confirmed", ota.releaseId.c_str());
                 break;
             case platform::OtaBootAction::kBootTrial:
-                ChipLogProgress(AppServer,
-                                "OTA: release %s is a trial candidate (trial boot %d); waiting for host health confirmation",
+                DXH_LOG_INFO("OTA: release %s is a trial candidate (trial boot %d); waiting for host health confirmation",
                                 ota.releaseId.c_str(), ota.trialBootCount);
                 break;
             case platform::OtaBootAction::kRolledBack:
             case platform::OtaBootAction::kRestored:
-                ChipLogError(AppServer,
-                             "OTA: startup recovery switched current to release %s (action=%s); requesting a restart so "
+                DXH_LOG_ERROR("OTA: startup recovery switched current to release %s (action=%s); requesting a restart so "
                              "the service manager starts the switched binary",
                              ota.releaseId.c_str(), platform::OtaBootActionName(ota.action));
                 UpdateAdminOtaStatus();
                 RequestMatterEventLoopStop(platform::OtaBootActionName(ota.action));
                 return;
             case platform::OtaBootAction::kError:
-                ChipLogError(AppServer, "OTA: boot recovery failed (%s: %s); continuing boot without OTA confirmation",
+                DXH_LOG_ERROR("OTA: boot recovery failed (%s: %s); continuing boot without OTA confirmation",
                              platform::OtaErrorName(ota.status.code), ota.status.detail.c_str());
                 break;
             }
@@ -1443,12 +1439,12 @@ void HostBridge::ThreadMain()
         const host::HostRuntimeStatus initStatus = mRuntime->Initialize();
         if (!initStatus.ok())
         {
-            ChipLogError(AppServer, "HostRuntime initialization failed: %s (%s)", host::HostRuntimeErrorCodeName(initStatus.code),
+            DXH_LOG_ERROR("HostRuntime initialization failed: %s (%s)", host::HostRuntimeErrorCodeName(initStatus.code),
                          initStatus.detail.c_str());
             mRuntime.reset();
             return;
         }
-        ChipLogProgress(AppServer, "HostRuntime initialized: stateStore=%s hostEpoch=%s", mOptions.stateStorePath.c_str(),
+        DXH_LOG_INFO("HostRuntime initialized: stateStore=%s hostEpoch=%s", mOptions.stateStorePath.c_str(),
                         mRuntime->HostEpoch().c_str());
         UpdateAdminHostStatus();
 
@@ -1457,7 +1453,7 @@ void HostBridge::ThreadMain()
         // calls ConfirmHealthy() once the delay has elapsed.
         if (mOtaGate != nullptr && mOtaGate->ConfirmationPending() && mOtaGate->ReportHostHealthy(std::chrono::steady_clock::now()))
         {
-            ChipLogProgress(AppServer, "OTA: host runtime initialized; trial release %s will be confirmed healthy after the delay",
+            DXH_LOG_INFO("OTA: host runtime initialized; trial release %s will be confirmed healthy after the delay",
                             mOtaGate->Result().releaseId.c_str());
         }
 
@@ -1468,7 +1464,7 @@ void HostBridge::ThreadMain()
         const host::StateStoreStatus publicationStatus = mRuntime->LoadEndpointPublications(publications);
         if (!publicationStatus.ok())
         {
-            ChipLogError(AppServer, "HostRuntime: LoadEndpointPublications failed: %s (%s)",
+            DXH_LOG_ERROR("HostRuntime: LoadEndpointPublications failed: %s (%s)",
                          host::StateStoreErrorName(publicationStatus.code), publicationStatus.detail.c_str());
         }
 
@@ -1495,14 +1491,14 @@ void HostBridge::ThreadMain()
         if (sync.ok())
         {
             mSyncedOk = true;
-            ChipLogProgress(AppServer, "HostRuntime initial synchronization complete: devices=%zu groups=%zu revision=%llu",
+            DXH_LOG_INFO("HostRuntime initial synchronization complete: devices=%zu groups=%zu revision=%llu",
                             sync.stats.devicesListed, sync.stats.groupsListed,
                             static_cast<unsigned long long>(sync.snapshotRevision));
         }
         else
         {
             mNextSyncAttempt = std::chrono::steady_clock::now() + kSyncRetryInterval;
-            ChipLogError(AppServer, "HostRuntime initial synchronization failed: %s (%s); retrying every 30 s",
+            DXH_LOG_ERROR("HostRuntime initial synchronization failed: %s (%s); retrying every 30 s",
                          host::HostRuntimeErrorCodeName(sync.status.code), sync.status.detail.c_str());
         }
         PostApply({}, mRuntime->Snapshot());
@@ -1529,10 +1525,10 @@ void HostBridge::ThreadMain()
         FlushPublicationQueue();
     } catch (const std::exception & error)
     {
-        ChipLogError(AppServer, "HostRuntime worker thread aborted by an exception: %s", error.what());
+        DXH_LOG_ERROR("HostRuntime worker thread aborted by an exception: %s", error.what());
     } catch (...)
     {
-        ChipLogError(AppServer, "HostRuntime worker thread aborted by an unknown exception");
+        DXH_LOG_ERROR("HostRuntime worker thread aborted by an unknown exception");
     }
 
     if (mRuntime != nullptr)
@@ -1540,12 +1536,12 @@ void HostBridge::ThreadMain()
         const host::HostRuntimeStatus stopStatus = mRuntime->Stop();
         if (!stopStatus.ok())
         {
-            ChipLogError(AppServer, "HostRuntime stop failed: %s (%s)", host::HostRuntimeErrorCodeName(stopStatus.code),
+            DXH_LOG_ERROR("HostRuntime stop failed: %s (%s)", host::HostRuntimeErrorCodeName(stopStatus.code),
                          stopStatus.detail.c_str());
         }
         else
         {
-            ChipLogProgress(AppServer, "HostRuntime stopped (host worker thread)");
+            DXH_LOG_INFO("HostRuntime stopped (host worker thread)");
         }
         mRuntime.reset();
     }

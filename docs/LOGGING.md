@@ -107,7 +107,55 @@ JSON，字段顺序与 Go 基线 zap 编码一致：
 与 Go 基线线格式的刻意差异：multipart 使用标准 CRLF 行尾和结束边界
 `--<boundary>--`；文件名在各平台统一取 basename（基线只按 `\` 切路径）。
 
-## 6. 使用方式
+## 6. 使用方式与约定
+
+### 6.1 统一入口
+
+自有代码（`src/app`、`src/bridge`、`src/host`、`src/duwi`、`src/platform`）统一使用
+`DXH_LOG_DEBUG/INFO/WARN/ERROR/FATAL`；Matter SDK 自身的 `ChipLog*` 只通过
+`ChipLogRedirect` 汇入，业务代码不再直接调用 `ChipLog*`，这样 `caller` 统一为
+`文件:行号`（此前 app/bridge 为 `chip/<模块>`）。
+
+日志消息统一使用 `<组件>: <事件> [key=value...]` 前缀（如 `mqtt: command ...`、
+`rps: ...`、`lan: ...`、`ota: ...`、`admin-http: ...`、`store: ...`、`cloud: ...`、
+`setup-pin: ...`、`hostd: ...`）。
+
+### 6.2 级别策略
+
+| 级别 | 使用场景 |
+|---|---|
+| Fatal | 仅用于必须终止进程的不可恢复错误；当前代码未产生 Fatal 记录 |
+| Error | 操作失败、数据损坏、无法恢复的配置/迁移/OTA/鉴权错误 |
+| Warn | 可恢复降级：断链重连、重试、忽略不支持的类型/消息、鉴权拒绝 |
+| Info | 生命周期切换：服务启动/停止、监听地址、登录成功、OTA 阶段成功、同步入口 |
+| Debug | 每条消息/实体的状态变更（高频路径） |
+
+### 6.3 traceId 传播
+
+`ScopedTraceId` 目前在这些线程/作用域设置：
+
+- `HostRuntime::ApplyMqttMessageStateLocked`：`mqtt:<消息 traceId>`，覆盖该 MQTT 命令处理期间
+  的所有日志；
+- `HostBridge::PollHostOnce`：`hostd:<递增序号>`，覆盖一次 host worker tick；
+- `HostBridge::RunCloudOtaUpgrade`：`ota:<version>`，覆盖整个云 OTA 下载/安装线程。
+
+新增后台线程/单次请求处理时应在入口设置 `ScopedTraceId`，使 JSON 日志的 `traceId` 可串联
+同一操作的跨线程记录。
+
+### 6.4 Logger 安装前的 bootstrap 输出
+
+`HostBridge::CreateFromEnvironment()` 在加载 `HostConfig`/`AppConfig` 失败时 Logger 尚不存在，
+`SetupPasscodeArgs` 的启动准备也发生在 SDK 启动之前。这两处使用
+`platform::LogBootstrap()` 写 stderr：
+
+```text
+[bootstrap] 2025-11-05T21:34:21.465+0800 HostConfig not loadable (...)
+```
+
+格式固定带时间戳与 `[bootstrap]` 前缀，不进入 JSON 文件；`docs/DEVELOPER_GUIDE.md` 的启动排障
+应以 stderr 的 `[bootstrap]` 行为准。
+
+### 6.5 代码示例
 
 ```cpp
 #include "platform/Log.h"
@@ -133,7 +181,7 @@ DXH_LOG_INFO("endpoint %u restored for %s", endpoint, uid.c_str());
 
 - 不记录 `secretKey`、token、LAN secret、云 app secret、passcode、DAC 私钥；
   `LogUploader` 的 Warn 只包含文件名和错误文本，不含 `secretKey`；
-- `TransportError::ToString()` 的消息约定可进日志（见 `duwi/NetError.h`）。
+- `TransportError::ToString()` 的消息约定可进日志（见 `duwi/TransportError.h`）。
 
 ## 8. 测试
 
@@ -144,3 +192,5 @@ DXH_LOG_INFO("endpoint %u restored for %s", endpoint, uid.c_str());
   上传选择与删除、重试/失败/空文件、后台线程 Start/Stop、借助回环 HTTP 服务
   走真实 `duwi::HttpClient` 的端到端用例（需要 OpenSSL）；
 - 两者都接入 `tests/run_host_tests.sh`（第 28、29 步）。
+- `LogUploader` 的告警通过 `Logger::Write(level, __FILE__, __LINE__, ...)` 输出，
+  `caller` 保留真实源码位置，不再使用写死的 `platform/LogUploader.cpp`。

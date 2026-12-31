@@ -21,6 +21,7 @@
 #include "BridgeEndpointManager.h"
 #include "BridgedDevice.h"
 #include "model/UnitConversions.h"
+#include "platform/Log.h"
 
 using namespace chip;
 using namespace chip::app;
@@ -1364,6 +1365,6 @@ Protocols::InteractionModel::Status emberAfExternalAttributeWriteCallback(Endpoi
     VerifyOrReturnValue(handler != nullptr, Status::Failure);
 
     const bool on = (*buffer != 0);
-    ChipLogProgress(DeviceLayer, "Matter write: OnOff=%d for \"%s\"", on ? 1 : 0, device->GetName());
+    DXH_LOG_INFO("Matter write: OnOff=%d for \"%s\"", on ? 1 : 0, device->GetName());
     return handler(*device, on);
 }

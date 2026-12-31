@@ -108,6 +108,12 @@ struct LogOptions
 /// after the level filter has accepted the record.
 std::string FormatLogMessage(const char * format, ...) DXH_LOG_PRINTF_FORMAT(1, 2);
 
+/// Writes a bootstrap line to stderr for the period before the process-wide
+/// Logger is installed (configuration load, setup-passcode prep).  The JSON
+/// log file cannot exist yet, so this is the only durable channel there.
+/// Format: "[bootstrap] <timestamp> <message>\n".  Thread-safe.
+void LogBootstrap(const char * format, ...) DXH_LOG_PRINTF_FORMAT(1, 2);
+
 class Logger
 {
 public:

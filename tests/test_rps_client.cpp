@@ -97,6 +97,7 @@
 #include "duwi/JsonValue.h"
 #include "duwi/Signatures.h"
 #include "host/RpsClient.h"
+#include "TestSupport.h"
 
 namespace {
 
@@ -117,20 +118,8 @@ static_assert(std::is_default_constructible<RpsEvent>::value, "RpsEvent must be 
 // check harness
 // ---------------------------------------------------------------------------
 
-std::atomic<int> gChecks{ 0 };
-std::atomic<int> gFailures{ 0 };
 
-void Check(bool condition, const char * expression, const char * file, int line)
-{
-    gChecks.fetch_add(1);
-    if (!condition)
-    {
-        gFailures.fetch_add(1);
-        std::fprintf(stderr, "FAIL %s:%d: %s\n", file, line, expression);
-    }
-}
 
-#define CHECK(expression) Check((expression), #expression, __FILE__, __LINE__)
 
 bool Contains(std::string_view haystack, std::string_view needle)
 {

@@ -9,6 +9,8 @@
 
 #include "host/LanUdpService.h"
 
+#include "platform/Log.h"
+
 #include <arpa/inet.h>
 #include <atomic>
 #include <cerrno>
@@ -521,37 +523,34 @@ struct LanUdpService::Impl
         CloseFds();
 
         std::string error;
+        auto failStart = [&](const std::string & message) {
+            DXH_LOG_ERROR("lan: start failed: %s", message.c_str());
+            CloseFds();
+            SetLastError(message);
+            return false;
+        };
         if (!ValidateOptions(&error))
         {
-            SetLastError(std::move(error));
-            return false;
+            return failStart(error);
         }
         SetLastError(std::string());
 
         stopRequested.store(false);
         if (!CreateSocket(&error))
         {
-            CloseFds();
-            SetLastError(std::move(error));
-            return false;
+            return failStart(error);
         }
         if (options.joinMulticastGroup && !JoinMulticastGroup(&error))
         {
-            CloseFds();
-            SetLastError(std::move(error));
-            return false;
+            return failStart(error);
         }
         if (!ConfigureMulticastSend(&error))
         {
-            CloseFds();
-            SetLastError(std::move(error));
-            return false;
+            return failStart(error);
         }
         if (!CreateWakePipe(&error))
         {
-            CloseFds();
-            SetLastError(std::move(error));
-            return false;
+            return failStart(error);
         }
 
         running.store(true);
@@ -561,10 +560,10 @@ struct LanUdpService::Impl
         } catch (const std::exception & exception)
         {
             running.store(false);
-            CloseFds();
-            SetLastError(std::string("failed to start the LAN UDP receive thread: ") + exception.what());
-            return false;
+            return failStart(std::string("failed to start the LAN UDP receive thread: ") + exception.what());
         }
+        DXH_LOG_INFO("lan: listening on port=%u multicast=%s", static_cast<unsigned>(boundPort.load()),
+                     options.multicastAddress.c_str());
         return true;
     }
 
@@ -597,6 +596,7 @@ struct LanUdpService::Impl
         }
         CloseFds();
         running.store(false);
+        DXH_LOG_INFO("lan: stopped");
     }
 
     // ---- receive loop --------------------------------------------------------

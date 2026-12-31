@@ -225,6 +225,46 @@ std::string FormatLogMessage(const char * format, ...)
     return result;
 }
 
+void LogBootstrap(const char * format, ...)
+{
+    if (format == nullptr)
+    {
+        return;
+    }
+    va_list args;
+    va_start(args, format);
+    char stackBuffer[kStackBufferSize];
+    va_list copy;
+    va_copy(copy, args);
+    const int needed = std::vsnprintf(stackBuffer, sizeof(stackBuffer), format, copy);
+    va_end(copy);
+    std::string message;
+    if (needed < 0)
+    {
+        message = format;
+    }
+    else if (static_cast<std::size_t>(needed) < sizeof(stackBuffer))
+    {
+        message.assign(stackBuffer, static_cast<std::size_t>(needed));
+    }
+    else
+    {
+        message.resize(static_cast<std::size_t>(needed) + 1);
+        va_list full;
+        va_copy(full, args);
+        (void) std::vsnprintf(&message[0], message.size(), format, full);
+        va_end(full);
+        message.resize(static_cast<std::size_t>(needed));
+    }
+    va_end(args);
+
+    const std::string timestamp = FormatLogTimestamp(std::chrono::system_clock::now());
+    static std::mutex bootstrapMutex;
+    std::lock_guard<std::mutex> lock(bootstrapMutex);
+    (void) std::fprintf(stderr, "[bootstrap] %s %s\n", timestamp.c_str(), message.c_str());
+    (void) std::fflush(stderr);
+}
+
 Logger::Logger(LogOptions options) : mOptions(std::move(options))
 {
     for (const int level : mOptions.reportLevels)

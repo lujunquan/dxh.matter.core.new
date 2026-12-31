@@ -177,7 +177,7 @@ std::vector<MixEntry> BuildProfileMix()
     for (const MixEntry & entry : mix)
     {
         total += entry.count;
-        CHECK(dxh::bridge::DeviceKindForProfile(entry.profile).has_value());
+        CHECK(dxh::model::DeviceKindForProfile(entry.profile).has_value());
     }
     CHECK(total == 255);
     return mix;
@@ -683,7 +683,7 @@ void CheckCommissionableDeviceName()
     // DN is not advertised before the install.
     CHECK(!DeviceLayer::ConfigurationMgr().IsCommissionableDeviceNameEnabled());
 
-    dxh::platform::InstallCommissionableDeviceName(dxh::bridge::BuildBridgeDisplayName("57515651"));
+    dxh::app::InstallCommissionableDeviceName(dxh::bridge::BuildBridgeDisplayName("57515651"));
     CHECK(DeviceLayer::ConfigurationMgr().IsCommissionableDeviceNameEnabled());
     char buffer[33] = {};
     CHECK(DeviceLayer::ConfigurationMgr().GetCommissionableDeviceName(buffer, sizeof(buffer)) == CHIP_NO_ERROR);
@@ -694,7 +694,7 @@ void CheckCommissionableDeviceName()
     CHECK(DeviceLayer::ConfigurationMgr().GetCommissionableDeviceName(small, sizeof(small)) == CHIP_ERROR_BUFFER_TOO_SMALL);
 
     // An empty name leaves DN disabled.
-    dxh::platform::InstallCommissionableDeviceName("");
+    dxh::app::InstallCommissionableDeviceName("");
     CHECK(!DeviceLayer::ConfigurationMgr().IsCommissionableDeviceNameEnabled());
     CHECK(DeviceLayer::ConfigurationMgr().GetCommissionableDeviceName(buffer, sizeof(buffer)) == CHIP_ERROR_NOT_IMPLEMENTED);
 }

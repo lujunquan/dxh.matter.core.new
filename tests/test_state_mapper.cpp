@@ -47,6 +47,7 @@
 #include "model/EntityTypes.h"
 #include "model/ProfileValidation.h"
 #include "model/UnitConversions.h"
+#include "TestSupport.h"
 
 namespace {
 
@@ -74,20 +75,8 @@ using dxh::model::ProfileId;
 using dxh::model::VentilationMode;
 using dxh::model::WindowMotion;
 
-int gChecks   = 0;
-int gFailures = 0;
 
-void Check(bool condition, const char * expression, const char * file, int line)
-{
-    ++gChecks;
-    if (!condition)
-    {
-        ++gFailures;
-        std::fprintf(stderr, "FAIL %s:%d: %s\n", file, line, expression);
-    }
-}
 
-#define CHECK(expression) Check((expression), #expression, __FILE__, __LINE__)
 
 JsonValue Json(const char * text)
 {
@@ -1154,6 +1143,6 @@ int main()
     TestAllProfileIdsHandled();
     TestErrorNames();
 
-    std::printf("state-mapper tests: %d checks, %d failures\n", gChecks, gFailures);
+    std::printf("state-mapper tests: %d checks, %d failures\n", gChecks.load(), gFailures.load());
     return gFailures == 0 ? 0 : 1;
 }

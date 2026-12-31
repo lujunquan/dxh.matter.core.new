@@ -24,7 +24,7 @@
 #include <string>
 #include <string_view>
 
-namespace dxh::platform {
+namespace dxh::app {
 
 class BridgeConfigurationManager : public chip::DeviceLayer::ConfigurationManagerImpl
 {

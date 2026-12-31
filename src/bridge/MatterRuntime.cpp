@@ -25,6 +25,7 @@
 #include "BridgeEndpointManager.h"
 #include "BridgedAttributeAccess.h"
 #include "BridgedDevice.h"
+#include "platform/Log.h"
 
 using namespace chip;
 using namespace chip::app::Clusters;
@@ -123,8 +124,7 @@ void MatterRuntime::Initialize()
     BridgedWindowCovering::SetCommandHandlers(&MatterRuntime::HandleWindowCoveringMovement,
                                               &MatterRuntime::HandleWindowCoveringStop);
 
-    ChipLogProgress(DeviceLayer,
-                    "MatterRuntime initialized: profiles are OnOffLight/Switch/Outlet, DimmableLight, TemperatureSensor, "
+    DXH_LOG_INFO("MatterRuntime initialized: profiles are OnOffLight/Switch/Outlet, DimmableLight, TemperatureSensor, "
                     "WindowCoveringPosition and WindowCoveringTilt");
 }
 
@@ -165,7 +165,7 @@ void MatterRuntime::Shutdown()
     mLastSnapshotRevision = 0;
     mInitialized          = false;
 
-    ChipLogProgress(DeviceLayer, "MatterRuntime shut down (%u endpoint(s) removed)", stats.removed);
+    DXH_LOG_INFO("MatterRuntime shut down (%u endpoint(s) removed)", stats.removed);
 }
 
 void MatterRuntime::TrackHostEpoch(std::string_view hostEpoch)
@@ -182,7 +182,7 @@ void MatterRuntime::TrackHostEpoch(std::string_view hostEpoch)
     mSeenRevisions.clear();
     mHasSnapshotRevision  = false;
     mLastSnapshotRevision = 0;
-    ChipLogProgress(DeviceLayer, "MatterRuntime: new hostEpoch %s (revision ordering reset, endpoints kept by stableUid)",
+    DXH_LOG_INFO("MatterRuntime: new hostEpoch %s (revision ordering reset, endpoints kept by stableUid)",
                     mHostEpoch.c_str());
 }
 
@@ -201,7 +201,7 @@ MatterRuntime::ApplyStats MatterRuntime::ApplySnapshot(std::string_view hostEpoc
         // An empty epoch must not be treated as "empty complete snapshot"
         // (which would retire every endpoint).
         stats.rejectedSnapshot = true;
-        ChipLogError(DeviceLayer, "MatterRuntime: ApplySnapshot rejected a snapshot with an empty hostEpoch");
+        DXH_LOG_ERROR("MatterRuntime: ApplySnapshot rejected a snapshot with an empty hostEpoch");
         return stats;
     }
 
@@ -210,7 +210,7 @@ MatterRuntime::ApplyStats MatterRuntime::ApplySnapshot(std::string_view hostEpoc
     if (mHasSnapshotRevision && revision < mLastSnapshotRevision)
     {
         stats.rejectedSnapshot = true;
-        ChipLogError(DeviceLayer, "MatterRuntime: ignoring stale snapshot revision %llu (last accepted %llu)",
+        DXH_LOG_ERROR("MatterRuntime: ignoring stale snapshot revision %llu (last accepted %llu)",
                      static_cast<unsigned long long>(revision), static_cast<unsigned long long>(mLastSnapshotRevision));
         return stats;
     }
@@ -268,7 +268,7 @@ void MatterRuntime::ApplyRecordInternal(const model::EntityRecord & record, Appl
     if (IsZeroUid(uid))
     {
         ++stats.failed;
-        ChipLogError(DeviceLayer, "MatterRuntime: ignoring an entity record with an all-zero stableUid");
+        DXH_LOG_ERROR("MatterRuntime: ignoring an entity record with an all-zero stableUid");
         return;
     }
 
@@ -310,10 +310,10 @@ void MatterRuntime::ApplyRecordInternal(const model::EntityRecord & record, Appl
         entryIt = mEntries.end();
     }
 
-    const std::optional<model::DeviceKind> kind = DeviceKindForProfile(record.profile);
+    const std::optional<model::DeviceKind> kind = model::DeviceKindForProfile(record.profile);
     const bool kindSupported = kind.has_value() &&
         (record.kind == model::EntityKind::kDevice ||
-         (record.kind == model::EntityKind::kGroup && IsGroupRecordProfile(record.profile)));
+         (record.kind == model::EntityKind::kGroup && model::IsGroupProfile(record.profile)));
     if (!kindSupported)
     {
         ++stats.unsupported;
@@ -324,8 +324,7 @@ void MatterRuntime::ApplyRecordInternal(const model::EntityRecord & record, Appl
         if (logged == loggedUnsupported.end() || logged->second != record.profile)
         {
                         loggedUnsupported[uid] = record.profile;
-                        ChipLogProgress(DeviceLayer,
-                            "MatterRuntime: skipping unsupported %s entity %s profile=%s (this build supports OnOffLight, "
+                        DXH_LOG_INFO("MatterRuntime: skipping unsupported %s entity %s profile=%s (this build supports OnOffLight, "
                             "Switch, Outlet, DimmableLight, TemperatureSensor and WindowCovering position/tilt devices)",
                             record.kind == model::EntityKind::kGroup ? "group" : "device", model::ToUniqueId(uid).c_str(),
                             model::ProfileName(record.profile));
@@ -339,7 +338,7 @@ void MatterRuntime::ApplyRecordInternal(const model::EntityRecord & record, Appl
     if (!stateValid)
     {
         ++stats.skippedUnpublishable;
-        ChipLogError(DeviceLayer, "MatterRuntime: %s record %s (profile=%s) has no publishable state (%s); %s", "device",
+        DXH_LOG_ERROR("MatterRuntime: %s record %s (profile=%s) has no publishable state (%s); %s", "device",
                      model::ToUniqueId(uid).c_str(), model::ProfileName(record.profile), RecordMapErrorName(mapped.error),
                      entryIt == mEntries.end() ? "no endpoint is created" : "keeping last valid state and Reachable=false");
     }
@@ -396,7 +395,7 @@ void MatterRuntime::ApplyRecordInternal(const model::EntityRecord & record, Appl
     const int slot = BridgeEndpointManager::Instance().AddDevice(device.get());
     if (slot < 0)
     {
-        ChipLogError(DeviceLayer, "MatterRuntime: could not add endpoint for %s (reason=%s)", uniqueId.c_str(),
+        DXH_LOG_ERROR("MatterRuntime: could not add endpoint for %s (reason=%s)", uniqueId.c_str(),
                      BridgeEndpointManager::AddDeviceErrorName(BridgeEndpointManager::Instance().GetLastAddError()));
         ++stats.failed;
         // Do not record the revision: a later identical snapshot can retry
@@ -445,7 +444,7 @@ bool MatterRuntime::RemoveEntry(const model::StableUid & stableUid, ApplyStats &
     {
         it->second.removePending = true;
         ++stats.failed;
-        ChipLogError(DeviceLayer, "MatterRuntime: failed to remove the endpoint for %s; will retry",
+        DXH_LOG_ERROR("MatterRuntime: failed to remove the endpoint for %s; will retry",
                      model::ToUniqueId(stableUid).c_str());
         return false;
     }
@@ -754,7 +753,7 @@ bool MatterRuntime::PostApplyRecord(const model::EntityRecord & record)
     auto * copy = Platform::New<model::EntityRecord>(record);
     if (copy == nullptr)
     {
-        ChipLogError(DeviceLayer, "MatterRuntime: out of memory while posting an entity record");
+        DXH_LOG_ERROR("MatterRuntime: out of memory while posting an entity record");
         return false;
     }
 
@@ -763,7 +762,7 @@ bool MatterRuntime::PostApplyRecord(const model::EntityRecord & record)
     if (err != CHIP_NO_ERROR)
     {
         Platform::Delete(copy);
-        ChipLogError(DeviceLayer, "MatterRuntime: ScheduleWork(ApplyRecord) failed: %" CHIP_ERROR_FORMAT, err.Format());
+        DXH_LOG_ERROR("MatterRuntime: ScheduleWork(ApplyRecord) failed: %" CHIP_ERROR_FORMAT, err.Format());
         return false;
     }
     return true;
@@ -774,7 +773,7 @@ bool MatterRuntime::PostApplySnapshot(std::string hostEpoch, uint64_t revision, 
     auto * posted = Platform::New<PostedSnapshot>();
     if (posted == nullptr)
     {
-        ChipLogError(DeviceLayer, "MatterRuntime: out of memory while posting a snapshot");
+        DXH_LOG_ERROR("MatterRuntime: out of memory while posting a snapshot");
         return false;
     }
     posted->hostEpoch = std::move(hostEpoch);
@@ -786,7 +785,7 @@ bool MatterRuntime::PostApplySnapshot(std::string hostEpoch, uint64_t revision, 
     if (err != CHIP_NO_ERROR)
     {
         Platform::Delete(posted);
-        ChipLogError(DeviceLayer, "MatterRuntime: ScheduleWork(ApplySnapshot) failed: %" CHIP_ERROR_FORMAT, err.Format());
+        DXH_LOG_ERROR("MatterRuntime: ScheduleWork(ApplySnapshot) failed: %" CHIP_ERROR_FORMAT, err.Format());
         return false;
     }
     return true;
@@ -817,7 +816,7 @@ Status MatterRuntime::DispatchCommand(const CommandRequest & request)
     const CommandSink sink = mCommandSink;
     if (!sink)
     {
-        ChipLogError(DeviceLayer, "MatterRuntime: no CommandSink installed; rejecting command for %s",
+        DXH_LOG_ERROR("MatterRuntime: no CommandSink installed; rejecting command for %s",
                      model::ToUniqueId(request.stableUid).c_str());
         return Status::Failure;
     }

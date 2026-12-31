@@ -25,36 +25,11 @@ BINARY="${OUT_DIR}/dxh-ota-tests"
 
 mkdir -p "${OUT_DIR}"
 
+source "${ROOT}/tests/lib/common.sh"
+
 # OpenSSL discovery mirrors tests/run_host_tests.sh:
 # explicit OPENSSL_PREFIX > pkg-config > common Homebrew / system prefixes.
-OPENSSL_FLAGS=""
-if [[ -n "${OPENSSL_PREFIX:-}" ]]; then
-    if [[ -f "${OPENSSL_PREFIX}/include/openssl/evp.h" ]]; then
-        OPENSSL_FLAGS="-I${OPENSSL_PREFIX}/include -L${OPENSSL_PREFIX}/lib -Wl,-rpath,${OPENSSL_PREFIX}/lib"
-    else
-        echo "warning: OPENSSL_PREFIX='${OPENSSL_PREFIX}' has no include/openssl/evp.h; trying other paths" >&2
-    fi
-fi
-if [[ -z "${OPENSSL_FLAGS}" ]] && command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libcrypto 2>/dev/null; then
-    OPENSSL_FLAGS="$(pkg-config --cflags --libs libcrypto)"
-fi
-if [[ -z "${OPENSSL_FLAGS}" ]]; then
-    for prefix in \
-        /opt/homebrew/opt/openssl \
-        /opt/homebrew/opt/openssl@3 \
-        /usr/local/opt/openssl \
-        /usr/local/opt/openssl@3 \
-        /usr/local \
-        /usr; do
-        if [[ -f "${prefix}/include/openssl/evp.h" ]]; then
-            OPENSSL_FLAGS="-I${prefix}/include -L${prefix}/lib -Wl,-rpath,${prefix}/lib"
-            break
-        fi
-    done
-fi
-if [[ -z "${OPENSSL_FLAGS}" ]]; then
-    echo "No OpenSSL prefix detected; trying default include/library search path (-lcrypto)."
-fi
+dxh_detect_openssl
 
 echo "Compiling OTA tests with ${CXX}"
 # shellcheck disable=SC2086 # OPENSSL_FLAGS is a small, controlled flag string
@@ -66,6 +41,7 @@ if ! "${CXX}" \
     "${ROOT}/src/platform/OtaManifest.cpp" \
     "${ROOT}/src/platform/OtaInstaller.cpp" \
     "${ROOT}/src/platform/OtaBootGate.cpp" \
+    "${ROOT}/src/platform/Log.cpp" \
     ${OPENSSL_FLAGS} \
     -lcrypto \
     -o "${BINARY}"; then

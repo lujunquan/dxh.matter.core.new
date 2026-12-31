@@ -10,7 +10,7 @@
 
 #include <cstring>
 
-namespace dxh::platform {
+namespace dxh::app {
 
 namespace {
 

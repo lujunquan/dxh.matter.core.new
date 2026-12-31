@@ -23,6 +23,7 @@
 #include <lib/support/logging/CHIPLogging.h>
 
 #include <string>
+#include "platform/Log.h"
 
 using namespace chip;
 using namespace chip::app;
@@ -63,12 +64,12 @@ NodeLabelSeedResult SeedBridgeNodeLabel(std::string_view shortCode)
 {
     if (shortCode.empty())
     {
-        ChipLogProgress(AppServer, "Bridge NodeLabel not seeded: no host short code available");
+        DXH_LOG_INFO("Bridge NodeLabel not seeded: no host short code available");
         return NodeLabelSeedResult::kInvalidShortCode;
     }
     if (!StoredNodeLabelEmpty())
     {
-        ChipLogProgress(AppServer, "Bridge NodeLabel already stored; keeping it (a controller-picked name wins)");
+        DXH_LOG_INFO("Bridge NodeLabel already stored; keeping it (a controller-picked name wins)");
         return NodeLabelSeedResult::kKeptExisting;
     }
 
@@ -102,10 +103,10 @@ NodeLabelSeedResult SeedBridgeNodeLabel(std::string_view shortCode)
     const DataModel::ActionReturnStatus status = CodegenDataModelProvider::Instance().WriteAttribute(request, decoder);
     if (!status.IsSuccess())
     {
-        ChipLogError(AppServer, "Bridge NodeLabel seed failed: %" CHIP_ERROR_FORMAT, status.GetUnderlyingError().Format());
+        DXH_LOG_ERROR("Bridge NodeLabel seed failed: %" CHIP_ERROR_FORMAT, status.GetUnderlyingError().Format());
         return NodeLabelSeedResult::kFailed;
     }
-    ChipLogProgress(AppServer, "Bridge NodeLabel seeded: \"%s\"", nodeLabel.c_str());
+    DXH_LOG_INFO("Bridge NodeLabel seeded: \"%s\"", nodeLabel.c_str());
     return NodeLabelSeedResult::kSeeded;
 }
 

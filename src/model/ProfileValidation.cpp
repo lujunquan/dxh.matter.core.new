@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 
+#include "model/ProfileTraits.h"
 #include "model/UnitConversions.h"
 
 namespace dxh::model {
@@ -19,31 +20,80 @@ StateValidationResult OutOfRange(const char * reason)
     return StateValidationResult{ StateValidationCode::kOutOfRange, reason };
 }
 
-bool HasRequiredState(ProfileId profile, const EntityState & state)
+bool HasStateField(const EntityState & state, StateFieldFlag flag)
 {
-    switch (profile)
+    switch (flag)
     {
-    case ProfileId::kTemperatureSensor:
+    case StateFieldFlag::kOnOff:
+        return state.onOff.has_value();
+    case StateFieldFlag::kBrightness:
+        return state.brightnessPercent.has_value();
+    case StateFieldFlag::kColorTemp:
+        return state.colorTemperatureKelvin.has_value();
+    case StateFieldFlag::kColor:
+        return state.color.has_value();
+    case StateFieldFlag::kLift:
+        return state.liftPercent.has_value();
+    case StateFieldFlag::kTilt:
+        return state.tiltDegrees.has_value();
+    case StateFieldFlag::kHvacMode:
+        return state.hvacMode.has_value();
+    case StateFieldFlag::kTargetTemp:
+        return state.targetTemperatureCentiC.has_value();
+    case StateFieldFlag::kVentilationMode:
+        return state.ventilationMode.has_value();
+    case StateFieldFlag::kTemperature:
         return state.temperatureCentiC.has_value();
-    case ProfileId::kHumiditySensor:
+    case StateFieldFlag::kHumidity:
         return state.humidityBasisPoints.has_value();
-    case ProfileId::kLightSensor:
+    case StateFieldFlag::kIlluminance:
         return state.illuminanceLux.has_value();
-    case ProfileId::kCarbonDioxideSensor:
+    case StateFieldFlag::kCo2:
         return state.co2Ppm.has_value();
-    case ProfileId::kAirQualitySensor:
+    case StateFieldFlag::kAirQuality:
         return state.airQuality.has_value();
-    case ProfileId::kOccupancySensor:
+    case StateFieldFlag::kOccupied:
         return state.occupied.has_value();
-    case ProfileId::kMotionSensor:
+    case StateFieldFlag::kMotionDetected:
         return state.motionDetected.has_value();
-    case ProfileId::kMultiParameterSensor:
-        return state.temperatureCentiC.has_value() || state.humidityBasisPoints.has_value() ||
-            state.co2Ppm.has_value() || state.tvocUgM3.has_value() || state.pm25UgM3.has_value() ||
-            state.pm10UgM3.has_value() || state.iaqValue.has_value() || state.airQuality.has_value();
-    default:
-        return true;
+    case StateFieldFlag::kTvoc:
+        return state.tvocUgM3.has_value();
+    case StateFieldFlag::kPm25:
+        return state.pm25UgM3.has_value();
+    case StateFieldFlag::kPm10:
+        return state.pm10UgM3.has_value();
+    case StateFieldFlag::kIaq:
+        return state.iaqValue.has_value();
     }
+    return false;
+}
+
+constexpr StateFieldFlag kAllStateFieldFlags[] = {
+    StateFieldFlag::kOnOff,          StateFieldFlag::kBrightness,  StateFieldFlag::kColorTemp,
+    StateFieldFlag::kColor,          StateFieldFlag::kLift,        StateFieldFlag::kTilt,
+    StateFieldFlag::kHvacMode,       StateFieldFlag::kTargetTemp,  StateFieldFlag::kVentilationMode,
+    StateFieldFlag::kTemperature,    StateFieldFlag::kHumidity,    StateFieldFlag::kIlluminance,
+    StateFieldFlag::kCo2,            StateFieldFlag::kAirQuality,  StateFieldFlag::kOccupied,
+    StateFieldFlag::kMotionDetected, StateFieldFlag::kTvoc,        StateFieldFlag::kPm25,
+    StateFieldFlag::kPm10,           StateFieldFlag::kIaq,
+};
+
+bool HasRequiredState(const ProfileTraits & traits, const EntityState & state)
+{
+    for (const StateFieldFlag flag : kAllStateFieldFlags)
+    {
+        const std::uint32_t bit = State(flag);
+        const bool present      = HasStateField(state, flag);
+        if ((traits.requiredAll & bit) != 0 && !present)
+        {
+            return false;
+        }
+        if (traits.requiredAny != 0 && (traits.requiredAny & bit) != 0 && present)
+        {
+            return true;
+        }
+    }
+    return traits.requiredAny == 0;
 }
 
 bool IsFiniteNonNegative(double value)
@@ -125,68 +175,8 @@ StateValidationResult ValidateState(ProfileId profile, const EntityState & state
         return OutOfRange("invalid ventilation mode");
     }
 
-    bool required = true;
-    switch (profile)
-    {
-    case ProfileId::kOnOffLight:
-    case ProfileId::kSwitch:
-    case ProfileId::kOutlet:
-    case ProfileId::kOnOffGroup:
-        required = state.onOff.has_value();
-        break;
-    case ProfileId::kDimmableLight:
-        required = state.onOff.has_value() && state.brightnessPercent.has_value();
-        break;
-    case ProfileId::kColorTemperatureOnlyLight:
-        required = state.onOff.has_value() && state.colorTemperatureKelvin.has_value();
-        break;
-    case ProfileId::kDimmableColorTemperatureLight:
-        required = state.onOff.has_value() && state.brightnessPercent.has_value() &&
-            state.colorTemperatureKelvin.has_value();
-        break;
-    case ProfileId::kColorLight:
-        required = state.onOff.has_value() && state.brightnessPercent.has_value() && state.color.has_value();
-        break;
-    case ProfileId::kWindowCoveringPosition:
-    case ProfileId::kWindowOpener:
-        required = state.liftPercent.has_value();
-        break;
-    case ProfileId::kWindowCoveringBinary:
-        required = true;
-        break;
-    case ProfileId::kWindowCoveringHorizontalTilt:
-    case ProfileId::kWindowCoveringVerticalTilt:
-        required = state.liftPercent.has_value() && state.tiltDegrees.has_value();
-        break;
-    case ProfileId::kThermostat:
-    case ProfileId::kHeater:
-        required = state.hvacMode.has_value() && state.targetTemperatureCentiC.has_value();
-        break;
-    case ProfileId::kVentilation:
-        required = state.onOff.has_value() && state.ventilationMode.has_value();
-        break;
-    case ProfileId::kTemperatureSensor:
-    case ProfileId::kHumiditySensor:
-    case ProfileId::kLightSensor:
-    case ProfileId::kCarbonDioxideSensor:
-    case ProfileId::kAirQualitySensor:
-    case ProfileId::kOccupancySensor:
-    case ProfileId::kMotionSensor:
-    case ProfileId::kMultiParameterSensor:
-        required = HasRequiredState(profile, state);
-        break;
-    case ProfileId::kRemoteSwitch:
-    case ProfileId::kRemoteLight:
-    case ProfileId::kRemoteWindow:
-        // Virtual action endpoints have no real load/sensor state. Their
-        // OnOff/position attributes represent the last accepted action and
-        // are created by the bridge, not by a HostRuntime sensor snapshot.
-        required = true;
-        break;
-    case ProfileId::kUnknown:
-        required = false;
-        break;
-    }
+    const ProfileTraits * traits = FindProfileTraits(profile);
+    const bool required = traits != nullptr && HasRequiredState(*traits, state);
 
     if (!required)
     {

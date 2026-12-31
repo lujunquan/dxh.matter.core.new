@@ -7,6 +7,8 @@
 
 #include <tuple>
 
+#include "model/ProfileTraits.h"
+
 namespace dxh::model {
 
 namespace {
@@ -66,66 +68,8 @@ std::optional<StableUid> StableUidFromUniqueId(std::string_view text)
 
 const char * ProfileName(ProfileId profile)
 {
-    switch (profile)
-    {
-    case ProfileId::kOnOffLight:
-        return "on-off-light";
-    case ProfileId::kSwitch:
-        return "switch";
-    case ProfileId::kOutlet:
-        return "outlet";
-    case ProfileId::kDimmableLight:
-        return "dimmable-light";
-    case ProfileId::kColorTemperatureOnlyLight:
-        return "color-temperature-only-light";
-    case ProfileId::kDimmableColorTemperatureLight:
-        return "dimmable-color-temperature-light";
-    case ProfileId::kColorLight:
-        return "color-light";
-    case ProfileId::kWindowCoveringPosition:
-        return "window-covering-position";
-    case ProfileId::kWindowCoveringBinary:
-        return "window-covering-binary";
-    case ProfileId::kWindowCoveringHorizontalTilt:
-        return "window-covering-horizontal-tilt";
-    case ProfileId::kWindowCoveringVerticalTilt:
-        return "window-covering-vertical-tilt";
-    case ProfileId::kWindowOpener:
-        return "window-opener";
-    case ProfileId::kThermostat:
-        return "thermostat";
-    case ProfileId::kHeater:
-        return "heater";
-    case ProfileId::kVentilation:
-        return "ventilation";
-    case ProfileId::kTemperatureSensor:
-        return "temperature-sensor";
-    case ProfileId::kHumiditySensor:
-        return "humidity-sensor";
-    case ProfileId::kLightSensor:
-        return "light-sensor";
-    case ProfileId::kCarbonDioxideSensor:
-        return "carbon-dioxide-sensor";
-    case ProfileId::kAirQualitySensor:
-        return "air-quality-sensor";
-    case ProfileId::kOccupancySensor:
-        return "occupancy-sensor";
-    case ProfileId::kMotionSensor:
-        return "motion-sensor";
-    case ProfileId::kMultiParameterSensor:
-        return "multi-parameter-sensor";
-    case ProfileId::kRemoteSwitch:
-        return "remote-switch";
-    case ProfileId::kRemoteLight:
-        return "remote-light";
-    case ProfileId::kRemoteWindow:
-        return "remote-window";
-    case ProfileId::kOnOffGroup:
-        return "on-off-group";
-    case ProfileId::kUnknown:
-        break;
-    }
-    return "unknown";
+    const ProfileTraits * traits = FindProfileTraits(profile);
+    return traits != nullptr ? traits->name : "unknown";
 }
 
 std::optional<ProfileId> MapDeviceProfile(std::string_view typeNo, std::string_view subTypeNo)

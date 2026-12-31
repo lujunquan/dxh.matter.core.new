@@ -5,6 +5,8 @@
 
 #include "platform/OtaBootGate.h"
 
+#include "platform/Log.h"
+
 #include <cstdlib>
 #include <utility>
 
@@ -79,6 +81,8 @@ const OtaBootGateResult & OtaBootGate::Start()
     mResult.releaseId        = boot.releaseId;
     mResult.trialBootCount   = boot.trialBootCount;
     mResult.status           = boot.status;
+    DXH_LOG_INFO("ota: boot gate decision release=%s status=%s", mResult.releaseId.c_str(),
+                 mResult.status.detail.empty() ? "ok" : mResult.status.detail.c_str());
     return mResult;
 }
 
@@ -114,6 +118,8 @@ OtaBootGate::PollOutcome OtaBootGate::PollConfirmation(std::chrono::steady_clock
         {
             *status = confirmStatus;
         }
+        DXH_LOG_ERROR("ota: trial confirmation failed (code=%u): %s", static_cast<unsigned>(confirmStatus.code),
+                      confirmStatus.detail.c_str());
         return PollOutcome::kConfirmationFailed;
     }
 

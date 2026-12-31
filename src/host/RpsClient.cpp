@@ -9,6 +9,8 @@
 
 #include "host/RpsClient.h"
 
+#include "platform/Log.h"
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -180,6 +182,7 @@ struct RpsClient::Impl
         }
         if (options.url.empty())
         {
+            DXH_LOG_ERROR("rps: start failed: url is empty");
             return false;
         }
         if (runThread.joinable())
@@ -206,8 +209,10 @@ struct RpsClient::Impl
         {
             running.store(false);
             state.store(RpsState::kDisconnected);
+            DXH_LOG_ERROR("rps: start failed: could not create the run thread");
             return false;
         }
+        DXH_LOG_INFO("rps: starting client url=%s", options.url.c_str());
         return true;
     }
 
@@ -230,6 +235,7 @@ struct RpsClient::Impl
         }
         running.store(false);
         state.store(RpsState::kDisconnected);
+        DXH_LOG_INFO("rps: stopped");
     }
 
     bool IsRunning() const noexcept { return running.load(); }
@@ -817,6 +823,19 @@ struct RpsClient::Impl
 
     void Emit(RpsEvent event)
     {
+        if (event.type == RpsEventType::kFailure)
+        {
+            DXH_LOG_ERROR("rps: failure: %s", event.detail.value_or("unknown error").c_str());
+        }
+        else if (event.type == RpsEventType::kProtocolWarning)
+        {
+            DXH_LOG_WARN("rps: warning: %s", event.detail.value_or("unknown warning").c_str());
+        }
+        else if (event.type == RpsEventType::kConnected || event.type == RpsEventType::kLinkAccepted ||
+                 event.type == RpsEventType::kBound || event.type == RpsEventType::kDisconnected)
+        {
+            DXH_LOG_INFO("rps: event %s", RpsEventTypeName(event.type));
+        }
         if (stopRequested.load() || !options.onEvent)
         {
             return;

@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "duwi/JsonValue.h"
+#include "platform/Log.h"
 
 namespace dxh::app {
 
@@ -695,6 +696,7 @@ bool LocalAdminHttp::Start()
         mOptions.listenBacklog <= 0)
     {
         SetLastError("invalid local admin HTTP limits");
+        DXH_LOG_ERROR("admin-http: start failed: %s", LastError().c_str());
         return false;
     }
 
@@ -704,6 +706,7 @@ bool LocalAdminHttp::Start()
     if (pipe(wakePipe) != 0)
     {
         SetLastError(std::string("pipe() failed: ") + std::strerror(errno));
+        DXH_LOG_ERROR("admin-http: start failed: %s", LastError().c_str());
         return false;
     }
     for (int fd : wakePipe)
@@ -768,6 +771,8 @@ bool LocalAdminHttp::Start()
     if (mListenFd < 0)
     {
         SetLastError(lastBindError);
+        DXH_LOG_ERROR("admin-http: bind failed on %s:%u: %s", mOptions.bindAddress.c_str(),
+                      static_cast<unsigned>(mOptions.port), LastError().c_str());
         CloseFds();
         return false;
     }
@@ -798,6 +803,7 @@ bool LocalAdminHttp::Start()
     } catch (const std::exception & error)
     {
         SetLastError(std::string("could not start the admin HTTP thread: ") + error.what());
+        DXH_LOG_ERROR("admin-http: start failed: %s", LastError().c_str());
         mBoundPort.store(0);
         CloseFds();
         return false;
@@ -805,6 +811,7 @@ bool LocalAdminHttp::Start()
 
     SetLastError(std::string());
     mRunning.store(true);
+    DXH_LOG_INFO("admin-http: listening on %s:%u", mOptions.bindAddress.c_str(), static_cast<unsigned>(boundPort));
     return true;
 }
 
@@ -831,6 +838,7 @@ void LocalAdminHttp::Stop()
     CloseFds();
     mBoundPort.store(0);
     mRunning.store(false);
+    DXH_LOG_INFO("admin-http: stopped");
 }
 
 void LocalAdminHttp::ThreadMain()
@@ -1279,6 +1287,7 @@ void LocalAdminHttp::HandleConnection(int clientFd)
         const bool tokenMatches = ConstantTimeEquals(presentedToken, mOptions.bearerToken);
         if (!hasBearer || !tokenMatches)
         {
+            DXH_LOG_WARN("admin-http: unauthorized request rejected");
             (void) SendResponse(clientFd, 401, ErrorJson("unauthorized"), "WWW-Authenticate: Bearer\r\n", deadline);
             return;
         }

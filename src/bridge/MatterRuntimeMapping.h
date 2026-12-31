@@ -29,6 +29,7 @@
 
 #include "model/DeviceTypes.h"
 #include "model/EntityTypes.h"
+#include "model/ProfileTraits.h"
 #include "model/UnitConversions.h"
 
 namespace dxh::bridge {
@@ -50,10 +51,6 @@ struct RecordMapResult
 
     bool ok() const noexcept { return descriptor.has_value(); }
 };
-
-/// The Matter templates exist for the first-wave profiles listed above.
-/// Returns nullopt for every other profile (they must be skipped, not faked).
-std::optional<model::DeviceKind> DeviceKindForProfile(model::ProfileId profile);
 
 /// "Available" means the record says the device is present, the host has
 /// fresh data for it (availability == kFresh) and the cloud explicitly says it
@@ -87,73 +84,12 @@ RecordMapResult MapRecordToDeviceDescriptor(const model::EntityRecord & record);
 // ---------------------------------------------------------------------------
 // inline definitions
 
-inline std::optional<model::DeviceKind> DeviceKindForProfile(model::ProfileId profile)
-{
-    switch (profile)
-    {
-    case model::ProfileId::kOnOffLight:
-        return model::DeviceKind::kOnOffLight;
-    case model::ProfileId::kSwitch:
-        return model::DeviceKind::kSwitch;
-    case model::ProfileId::kOutlet:
-        return model::DeviceKind::kOutlet;
-    case model::ProfileId::kDimmableLight:
-        return model::DeviceKind::kDimmableLight;
-    case model::ProfileId::kColorTemperatureOnlyLight:
-        return model::DeviceKind::kColorTemperatureOnlyLight;
-    case model::ProfileId::kDimmableColorTemperatureLight:
-        return model::DeviceKind::kDimmableColorTemperatureLight;
-    case model::ProfileId::kColorLight:
-        return model::DeviceKind::kColorLight;
-    case model::ProfileId::kThermostat:
-        return model::DeviceKind::kThermostat;
-    case model::ProfileId::kHeater:
-        return model::DeviceKind::kHeater;
-    case model::ProfileId::kVentilation:
-        return model::DeviceKind::kVentilation;
-    case model::ProfileId::kHumiditySensor:
-        return model::DeviceKind::kHumiditySensor;
-    case model::ProfileId::kLightSensor:
-        return model::DeviceKind::kLightSensor;
-    case model::ProfileId::kAirQualitySensor:
-        return model::DeviceKind::kAirQualitySensor;
-    case model::ProfileId::kCarbonDioxideSensor:
-        return model::DeviceKind::kCarbonDioxideSensor;
-    case model::ProfileId::kOccupancySensor:
-        return model::DeviceKind::kOccupancySensor;
-    case model::ProfileId::kMotionSensor:
-        return model::DeviceKind::kMotionSensor;
-    case model::ProfileId::kWindowCoveringBinary:
-        return model::DeviceKind::kWindowCoveringBinary;
-    case model::ProfileId::kRemoteSwitch:
-        return model::DeviceKind::kRemoteSwitch;
-    case model::ProfileId::kRemoteLight:
-        return model::DeviceKind::kRemoteLight;
-    case model::ProfileId::kRemoteWindow:
-        return model::DeviceKind::kRemoteWindow;
-    case model::ProfileId::kOnOffGroup:
-        return model::DeviceKind::kOnOffGroup;
-    case model::ProfileId::kMultiParameterSensor:
-        return model::DeviceKind::kMultiParameterSensor;
-    case model::ProfileId::kTemperatureSensor:
-        return model::DeviceKind::kTemperatureSensor;
-    case model::ProfileId::kWindowCoveringPosition:
-    case model::ProfileId::kWindowOpener:
-        return model::DeviceKind::kWindowCovering;
-    case model::ProfileId::kWindowCoveringHorizontalTilt:
-    case model::ProfileId::kWindowCoveringVerticalTilt:
-        return model::DeviceKind::kWindowCoveringTilt;
-    default:
-        return std::nullopt;
-    }
-}
-
 inline bool IsRecordReachable(const model::EntityRecord & record)
 {
     return record.present && record.availability == model::Availability::kFresh && record.online == model::OnlineState::kOnline;
 }
 
-inline model::WindowCoveringMotion ToOldWindowMotion(model::WindowMotion motion)
+inline model::WindowCoveringMotion ToWindowCoveringMotion(model::WindowMotion motion)
 {
     switch (motion)
     {
@@ -167,39 +103,13 @@ inline model::WindowCoveringMotion ToOldWindowMotion(model::WindowMotion motion)
     return model::WindowCoveringMotion::kStopped;
 }
 
-/// Profiles that may be published for an EntityKind::kGroup record (cloud
-/// group object).  Mirrors host::IsGroupProfile(): a group record uses the
-/// same Matter device type / endpoint template as a device with this profile.
-/// kOnOffGroup is the only group-only profile (C-10: the FA group's minimal
-/// On/Off switch).
-inline bool IsGroupRecordProfile(model::ProfileId profile)
-{
-    switch (profile)
-    {
-    case model::ProfileId::kDimmableLight:
-    case model::ProfileId::kColorTemperatureOnlyLight:
-    case model::ProfileId::kDimmableColorTemperatureLight:
-    case model::ProfileId::kColorLight:
-    case model::ProfileId::kWindowCoveringPosition:
-    case model::ProfileId::kWindowCoveringHorizontalTilt:
-    case model::ProfileId::kWindowCoveringVerticalTilt:
-    case model::ProfileId::kSwitch:
-    case model::ProfileId::kThermostat:
-    case model::ProfileId::kHeater:
-    case model::ProfileId::kOnOffGroup:
-        return true;
-    default:
-        return false;
-    }
-}
-
 inline RecordMapResult MapRecordToDeviceDescriptor(const model::EntityRecord & record)
 {
     RecordMapResult result;
 
     if (record.kind == model::EntityKind::kGroup)
     {
-        if (!IsGroupRecordProfile(record.profile))
+        if (!model::IsGroupProfile(record.profile))
         {
             result.error = RecordMapError::kUnsupportedProfile;
             return result;
@@ -211,7 +121,7 @@ inline RecordMapResult MapRecordToDeviceDescriptor(const model::EntityRecord & r
         return result;
     }
 
-    const std::optional<model::DeviceKind> kind = DeviceKindForProfile(record.profile);
+    const std::optional<model::DeviceKind> kind = model::DeviceKindForProfile(record.profile);
     if (!kind.has_value())
     {
         result.error = RecordMapError::kUnsupportedProfile;
@@ -441,7 +351,7 @@ inline RecordMapResult MapRecordToDeviceDescriptor(const model::EntityRecord & r
                 result.error = RecordMapError::kInvalidState;
                 return result;
             }
-            motion = ToOldWindowMotion(*record.state.windowMotion);
+            motion = ToWindowCoveringMotion(*record.state.windowMotion);
         }
 
         const std::optional<uint16_t> liftPercent100ths       = model::OpenPercentToMatterLift(liftPercent);
@@ -489,7 +399,7 @@ inline RecordMapResult MapRecordToDeviceDescriptor(const model::EntityRecord & r
                 result.error = RecordMapError::kInvalidState;
                 return result;
             }
-            motion = ToOldWindowMotion(*record.state.windowMotion);
+            motion = ToWindowCoveringMotion(*record.state.windowMotion);
         }
 
         const std::optional<uint16_t> liftPercent100ths       = model::OpenPercentToMatterLift(liftPercent);
@@ -680,7 +590,7 @@ inline RecordMapResult MapRecordToDeviceDescriptor(const model::EntityRecord & r
                 result.error = RecordMapError::kInvalidState;
                 return result;
             }
-            state.motion = ToOldWindowMotion(*record.state.windowMotion);
+            state.motion = ToWindowCoveringMotion(*record.state.windowMotion);
         }
         descriptor.state = state;
         break;

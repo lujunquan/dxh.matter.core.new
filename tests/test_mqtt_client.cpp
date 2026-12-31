@@ -65,6 +65,7 @@
 #include "duwi/Mqtt.h"
 #include "duwi/MqttClient.h"
 #include "duwi/MqttCodec.h"
+#include "TestSupport.h"
 
 namespace {
 
@@ -72,47 +73,10 @@ namespace {
 // check harness (thread-safe: fake-broker assertions also run on its thread)
 // ---------------------------------------------------------------------------
 
-std::atomic<int> gChecks{ 0 };
-std::atomic<int> gFailures{ 0 };
 
-void Check(bool condition, const char * expression, const char * file, int line)
-{
-    gChecks.fetch_add(1);
-    if (!condition)
-    {
-        gFailures.fetch_add(1);
-        std::fprintf(stderr, "FAIL %s:%d: %s\n", file, line, expression);
-    }
-}
 
-void CheckEqStr(std::string_view actual, std::string_view expected, const char * expression, const char * file, int line)
-{
-    gChecks.fetch_add(1);
-    if (actual == expected)
-    {
-        return;
-    }
-    gFailures.fetch_add(1);
-    std::fprintf(stderr, "FAIL %s:%d: %s\n  actual:   %s\n  expected: %s\n", file, line, expression,
-                 std::string(actual).c_str(), std::string(expected).c_str());
-}
 
-void CheckEqInt(long long actual, long long expected, const char * expression, const char * file, int line)
-{
-    gChecks.fetch_add(1);
-    if (actual == expected)
-    {
-        return;
-    }
-    gFailures.fetch_add(1);
-    std::fprintf(stderr, "FAIL %s:%d: %s\n  actual:   %lld\n  expected: %lld\n", file, line, expression, actual, expected);
-}
 
-#define CHECK(expr) Check((expr), #expr, __FILE__, __LINE__)
-#define CHECK_EQ_STR(actual, expected) CheckEqStr((actual), (expected), #actual " == " #expected, __FILE__, __LINE__)
-#define CHECK_EQ_INT(actual, expected)                                                                                 \
-    CheckEqInt(static_cast<long long>(actual), static_cast<long long>(expected), #actual " == " #expected, __FILE__,    \
-               __LINE__)
 
 using namespace dxh::duwi;
 

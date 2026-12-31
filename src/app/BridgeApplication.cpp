@@ -14,6 +14,7 @@
 #include "bridge/BridgeEndpointManager.h"
 #include "bridge/BridgeNodeName.h"
 #include "bridge/MatterRuntime.h"
+#include "platform/Log.h"
 
 using namespace chip;
 
@@ -27,7 +28,7 @@ BridgeApplication & BridgeApplication::Instance()
 
 void BridgeApplication::Init()
 {
-    ChipLogProgress(AppServer, "DUWI Matter bridge initializing");
+    platform::LogBootstrap("DUWI Matter bridge initializing");
 
     bridge::BridgeEndpointManager::Instance().Initialize();
 
@@ -38,7 +39,7 @@ void BridgeApplication::Init()
     if (mHostBridge == nullptr)
     {
         mInitFailed = true;
-        ChipLogError(AppServer, "HostConfig/AppConfig not loadable; the bridge cannot start");
+        platform::LogBootstrap("HostConfig/AppConfig not loadable; the bridge cannot start");
         // StopEventLoopTask from a scheduled work item makes RunEventLoop()
         // return once the event loop starts; ChipLinuxAppMainLoop then runs
         // ApplicationShutdown() and main() exits with InitFailed().
@@ -52,7 +53,7 @@ void BridgeApplication::Init()
     // record instead.  Install the same "DUWI Bridge <short code>" name there
     // before the advertiser starts (the event loop that advertises only runs
     // after ApplicationInit returns).
-    platform::InstallCommissionableDeviceName(bridge::BuildBridgeDisplayName(mHostBridge->ShortCode()));
+    InstallCommissionableDeviceName(bridge::BuildBridgeDisplayName(mHostBridge->ShortCode()));
 
     // Runs after Server::Init() (ApplicationInit does), so the BasicInformation
     // cluster is started and its persistence provider is installed: seed the
@@ -62,19 +63,18 @@ void BridgeApplication::Init()
     bridge::MatterRuntime::Instance().Initialize();
     if (mHostBridge->Start())
     {
-        ChipLogProgress(AppServer,
-                        "DUWI Matter bridge ready (HostRuntime path): the host worker applies the persisted "
+        DXH_LOG_INFO("DUWI Matter bridge ready (HostRuntime path): the host worker applies the persisted "
                         "endpoint publications and the host snapshot on the Matter thread");
     }
     else
     {
-        ChipLogError(AppServer, "HostRuntime path could not start; no device endpoints will be served");
+        DXH_LOG_ERROR("HostRuntime path could not start; no device endpoints will be served");
     }
 }
 
 void BridgeApplication::Shutdown()
 {
-    ChipLogProgress(AppServer, "DUWI Matter bridge shutting down");
+    DXH_LOG_INFO("DUWI Matter bridge shutting down");
 
     if (mHostBridge == nullptr)
     {
@@ -93,7 +93,7 @@ void BridgeApplication::Shutdown()
     // drop them instead of replaying them at the next start.
     (void) bridge::BridgeEndpointManager::Instance().TakePendingEndpointPublicationChanges();
     mHostBridge.reset();
-    ChipLogProgress(AppServer, "DUWI Matter bridge stopped (HostRuntime path)");
+    DXH_LOG_INFO("DUWI Matter bridge stopped (HostRuntime path)");
 }
 
 } // namespace dxh::app

@@ -49,7 +49,7 @@
 #include <utility>
 #include <vector>
 
-#include "duwi/NetError.h"
+#include "duwi/TransportError.h"
 
 namespace dxh::duwi {
 

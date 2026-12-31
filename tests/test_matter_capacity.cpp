@@ -22,23 +22,12 @@
 #include "bridge/EndpointIdAllocator.h"
 #include "bridge/EndpointPublicationJournal.h"
 #include "model/EntityTypes.h"
+#include "TestSupport.h"
 
 namespace {
 
-int gChecks   = 0;
-int gFailures = 0;
 
-void Check(bool condition, const char * expression, const char * file, int line)
-{
-    ++gChecks;
-    if (!condition)
-    {
-        ++gFailures;
-        std::fprintf(stderr, "FAIL %s:%d: %s\n", file, line, expression);
-    }
-}
 
-#define CHECK(expr) Check((expr), #expr, __FILE__, __LINE__)
 
 using dxh::bridge::EndpointIdAllocator;
 using dxh::bridge::EndpointPublicationChange;
@@ -240,6 +229,6 @@ int main()
     TestRestoreValidationLeavesAllocatorUnchanged();
     TestPublicationJournal();
 
-    std::printf("%d checks, %d failure(s)\n", gChecks, gFailures);
+    std::printf("%d checks, %d failure(s)\n", gChecks.load(), gFailures.load());
     return gFailures == 0 ? 0 : 1;
 }

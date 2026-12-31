@@ -44,7 +44,7 @@
 #include <string>
 #include <string_view>
 
-#include "duwi/NetError.h"
+#include "duwi/TransportError.h"
 
 namespace dxh::duwi {
 

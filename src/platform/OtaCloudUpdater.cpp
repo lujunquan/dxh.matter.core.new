@@ -8,6 +8,8 @@
 
 #include "platform/OtaCloudUpdater.h"
 
+#include "platform/Log.h"
+
 #include <algorithm>
 #include <cstring>
 #include <optional>
@@ -263,6 +265,7 @@ OtaCloudUpgradeResult DownloadAndInstallOtaPackage(const OtaCloudUpgradeOptions 
         failed.ok       = false;
         failed.progress = -1;
         failed.error    = std::move(message);
+        DXH_LOG_ERROR("ota: cloud upgrade failed: %s", failed.error.c_str());
         report(-1);
         return failed;
     };
@@ -436,6 +439,8 @@ OtaCloudUpgradeResult DownloadAndInstallOtaPackage(const OtaCloudUpgradeOptions 
     result.activated  = true;
     result.releaseId  = staged.releaseId;
     result.progress   = 100;
+    DXH_LOG_INFO("ota: cloud upgrade staged and activated version=%s release=%s", options.version.c_str(),
+                 result.releaseId.c_str());
     return result;
 }
 

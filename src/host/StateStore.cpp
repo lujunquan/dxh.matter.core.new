@@ -23,6 +23,7 @@
 #include <utility>
 
 #include "duwi/JsonValue.h"
+#include "platform/Log.h"
 #include "platform/SetupPasscode.h"
 
 namespace dxh::host {
@@ -921,6 +922,7 @@ StateStoreStatus CorruptEntityStatus(const StateStoreStatus & validation)
     StateStoreStatus status;
     status.code   = StateStoreErrorCode::kCorruptData;
     status.detail = "stored entity row is invalid: " + validation.detail;
+    DXH_LOG_ERROR("store: corrupt entity row: %s", status.detail.c_str());
     return status;
 }
 
@@ -929,6 +931,7 @@ StateStoreStatus CorruptPublicationStatus(const StateStoreStatus & validation)
     StateStoreStatus status;
     status.code   = StateStoreErrorCode::kCorruptData;
     status.detail = "stored endpoint publication row is invalid: " + validation.detail;
+    DXH_LOG_ERROR("store: corrupt endpoint publication row: %s", status.detail.c_str());
     return status;
 }
 
@@ -1387,11 +1390,13 @@ StateStoreStatus StateStore::Open(const std::string & path)
 {
     if (mDb != nullptr)
     {
+        DXH_LOG_WARN("store: open called twice path=%s", path.c_str());
         return MakeStatus(StateStoreErrorCode::kAlreadyOpen, "StateStore is already open");
     }
     mLastMigrationBackupPath.clear();
     if (path.empty())
     {
+        DXH_LOG_ERROR("store: open failed: database path is empty");
         return MakeStatus(StateStoreErrorCode::kInvalidArgument, "database path is empty");
     }
 
@@ -1415,6 +1420,8 @@ StateStoreStatus StateStore::Open(const std::string & path)
         {
             status.detail = "sqlite3_open_v2 failed";
         }
+        DXH_LOG_ERROR("store: open failed path=%s code=%s detail=%s", path.c_str(),
+                      StateStoreErrorName(status.code), status.detail.c_str());
         return status;
     }
 
@@ -1426,23 +1433,30 @@ StateStoreStatus StateStore::Open(const std::string & path)
     StateStoreStatus status = ConfigureConnection();
     if (!status.ok())
     {
+        DXH_LOG_ERROR("store: configure failed path=%s code=%s detail=%s", path.c_str(),
+                      StateStoreErrorName(status.code), status.detail.c_str());
         ResetAfterFailedOpen();
         return status;
     }
     status = MigrateSchema();
     if (!status.ok())
     {
+        DXH_LOG_ERROR("store: migration failed path=%s code=%s detail=%s", path.c_str(),
+                      StateStoreErrorName(status.code), status.detail.c_str());
         ResetAfterFailedOpen();
         return status;
     }
     status = ValidateSchema();
     if (!status.ok())
     {
+        DXH_LOG_ERROR("store: schema validation failed path=%s code=%s detail=%s", path.c_str(),
+                      StateStoreErrorName(status.code), status.detail.c_str());
         ResetAfterFailedOpen();
         return status;
     }
 
     mSchemaVersion = kSchemaVersion;
+    DXH_LOG_INFO("store: opened path=%s schema=%d", path.c_str(), kSchemaVersion);
     return {};
 }
 

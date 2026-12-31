@@ -12,6 +12,7 @@
 
 #include "host/StateStore.h"
 #include "platform/AppConfig.h"
+#include "platform/Log.h"
 #include "platform/SetupPasscode.h"
 
 namespace dxh::app {
@@ -71,7 +72,7 @@ std::optional<std::uint32_t> LoadOrCreateSetupPin(const std::string & stateStore
             std::filesystem::create_directories(parent, ec);
             if (ec || !std::filesystem::is_directory(parent))
             {
-                std::fprintf(stderr, "[setup-pin] cannot create stateStore directory '%s'\n", parent.string().c_str());
+                platform::LogBootstrap("setup-pin: cannot create stateStore directory '%s'", parent.string().c_str());
                 return std::nullopt;
             }
         }
@@ -81,7 +82,7 @@ std::optional<std::uint32_t> LoadOrCreateSetupPin(const std::string & stateStore
     host::StateStoreStatus status = store.Open(stateStorePath);
     if (!status.ok())
     {
-        std::fprintf(stderr, "[setup-pin] cannot open stateStore %s (%s: %s)\n", stateStorePath.c_str(),
+        platform::LogBootstrap("setup-pin: cannot open stateStore %s (%s: %s)", stateStorePath.c_str(),
                      host::StateStoreErrorName(status.code), status.detail.c_str());
         return std::nullopt;
     }
@@ -95,14 +96,14 @@ std::optional<std::uint32_t> LoadOrCreateSetupPin(const std::string & stateStore
         if (!generated.has_value())
         {
             (void) store.Close();
-            std::fprintf(stderr, "[setup-pin] cannot generate a setup passcode: %s\n", error.c_str());
+            platform::LogBootstrap("setup-pin: cannot generate a setup passcode: %s", error.c_str());
             return std::nullopt;
         }
         status = store.SaveSetupPin(*generated);
         if (!status.ok())
         {
             (void) store.Close();
-            std::fprintf(stderr, "[setup-pin] cannot persist the setup passcode (%s: %s)\n",
+            platform::LogBootstrap("setup-pin: cannot persist the setup passcode (%s: %s)",
                          host::StateStoreErrorName(status.code), status.detail.c_str());
             return std::nullopt;
         }
@@ -115,7 +116,7 @@ std::optional<std::uint32_t> LoadOrCreateSetupPin(const std::string & stateStore
     else if (!status.ok())
     {
         (void) store.Close();
-        std::fprintf(stderr, "[setup-pin] cannot read the setup passcode (%s: %s)\n", host::StateStoreErrorName(status.code),
+        platform::LogBootstrap("setup-pin: cannot read the setup passcode (%s: %s)", host::StateStoreErrorName(status.code),
                      status.detail.c_str());
         return std::nullopt;
     }
@@ -136,9 +137,8 @@ SetupPasscodeArguments::SetupPasscodeArguments(int argc, char * const argv[], co
 
     if (HasExplicitProvisioning(safeArgc, argv))
     {
-        std::fprintf(stderr,
-                     "[setup-pin] --passcode/--spake2p-verifier-base64 given on the command line; "
-                     "keeping the persisted SQLite setup_pin untouched\n");
+        platform::LogBootstrap("setup-pin: --passcode/--spake2p-verifier-base64 given on the command line; "
+                               "keeping the persisted SQLite setup_pin untouched");
         return;
     }
 
@@ -166,8 +166,8 @@ SetupPasscodeArguments::SetupPasscodeArguments(int argc, char * const argv[], co
     mArgv.push_back(mExtra[1].data());
     mArgv.push_back(nullptr);
 
-    std::fprintf(stderr, "[setup-pin] Matter setup passcode %s (stateStore=%s)\n",
-                 created ? "created and persisted in SQLite" : "loaded from SQLite", storePath.c_str());
+    platform::LogBootstrap("setup-pin: Matter setup passcode %s (stateStore=%s)",
+                           created ? "created and persisted in SQLite" : "loaded from SQLite", storePath.c_str());
 }
 
 } // namespace dxh::app

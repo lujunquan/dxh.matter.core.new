@@ -45,7 +45,8 @@
 29. `tests/test_log_uploader.cpp` — 日志上传
 30. `tests/test_host_runtime_control.cpp` — binding/控制模式/命令选路/LAN 命令
 31. `tests/test_ota_cloud.cpp` — 云 OTA 下载/ZIP/激活
-32. `tests/check_repo_invariants.sh` — SDK-free 边界、255 配置一致性、ZAP 输入
+32. `tests/test_setup_passcode.cpp` — Matter setup passcode 规则/SQLite bootstrap/argv
+33. `tests/check_repo_invariants.sh` — SDK-free 边界、255 配置一致性、ZAP 输入
 
 ## 2. 覆盖分层
 

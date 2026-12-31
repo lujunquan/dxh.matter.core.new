@@ -25,6 +25,7 @@ echo "Compiling local admin HTTP tests with ${CXX}"
     "${ROOT}/tests/test_local_admin_http.cpp" \
     "${ROOT}/src/app/LocalAdminHttp.cpp" \
     "${ROOT}/src/duwi/JsonValue.cpp" \
+    "${ROOT}/src/platform/Log.cpp" \
     -pthread \
     -o "${BINARY}"
 

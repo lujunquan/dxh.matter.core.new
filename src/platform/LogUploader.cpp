@@ -232,7 +232,7 @@ void LogUploader::Warn(const std::string & message)
 {
     if (mOptions.logger != nullptr)
     {
-        mOptions.logger->WriteWithCaller(LogLevel::kWarn, "platform/LogUploader.cpp", message);
+        mOptions.logger->Write(LogLevel::kWarn, __FILE__, __LINE__, message);
     }
 }
 

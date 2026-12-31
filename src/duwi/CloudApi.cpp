@@ -5,6 +5,8 @@
 
 #include "duwi/CloudApi.h"
 
+#include "platform/Log.h"
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -549,10 +551,14 @@ CloudResult<CloudApi::CloudReply> CloudApi::SendRequestLocked(std::string_view m
     {
         result.error.kind    = CloudErrorKind::kTransport;
         result.error.message = httpResult.error.ToString();
+        DXH_LOG_WARN("cloud: %.*s %.*s transport error: %s", static_cast<int>(method.size()), method.data(),
+                     static_cast<int>(path.size()), path.data(), result.error.message.c_str());
         return result;
     }
     if (!ParseReply(httpResult.response, result.value, result.error))
     {
+        DXH_LOG_WARN("cloud: %.*s %.*s reply parse error: %s", static_cast<int>(method.size()), method.data(),
+                     static_cast<int>(path.size()), path.data(), result.error.ToString().c_str());
         return result;
     }
     return result;
@@ -715,6 +721,9 @@ CloudResult<CloudApi::CloudReply> CloudApi::CallLocked(std::string_view method, 
         if (!accessTokenExpired && !refreshTokenExpired)
         {
             result.error = MakeApiError(reply.code, reply.message, reply.httpStatus);
+            DXH_LOG_WARN("cloud: %.*s %.*s api error code=%s http=%d message=%s", static_cast<int>(method.size()),
+                         method.data(), static_cast<int>(path.size()), path.data(), result.error.code.c_str(),
+                         result.error.httpStatus, result.error.message.c_str());
             return result;
         }
         if (attempt + 1 >= kCloudMaxAuthAttempts)
@@ -782,6 +791,7 @@ HostLoginResult CloudApi::HostLoginLocked()
     if (!replied.ok())
     {
         result.error = std::move(replied.error);
+        DXH_LOG_WARN("cloud: host login transport/protocol error: %s", result.error.ToString().c_str());
         return result;
     }
     const CloudReply & reply = replied.value;
@@ -789,6 +799,7 @@ HostLoginResult CloudApi::HostLoginLocked()
     {
         result.outcome = HostLoginOutcomeForCode(reply.code);
         result.error   = MakeApiError(reply.code, reply.message, reply.httpStatus);
+        DXH_LOG_WARN("cloud: host login rejected (%s): %s", result.error.code.c_str(), result.error.message.c_str());
         return result;
     }
     if (!reply.data.IsObject())
@@ -825,6 +836,7 @@ HostLoginResult CloudApi::HostLoginLocked()
     result.outcome      = HostLoginOutcome::kSuccess;
     result.houseNo      = std::move(houseNo);
     result.lanSecretKey = mToken.lanSecretKey;
+    DXH_LOG_INFO("cloud: host login succeeded houseNo=%s", result.houseNo.c_str());
     return result;
 }
 

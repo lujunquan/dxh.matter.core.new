@@ -20,6 +20,7 @@
 
 #include <cstring>
 #include <utility>
+#include "platform/Log.h"
 
 using namespace chip;
 using namespace chip::app;
@@ -682,15 +683,14 @@ BridgeEndpointManager & BridgeEndpointManager::Instance()
 void BridgeEndpointManager::Initialize()
 {
     const uint16_t fixedEndpointCount = emberAfFixedEndpointCount();
-    VerifyOrReturn(fixedEndpointCount > 0, ChipLogError(DeviceLayer, "No fixed endpoints defined by the data model"));
+    VerifyOrReturn(fixedEndpointCount > 0, DXH_LOG_ERROR("No fixed endpoints defined by the data model"));
 
     const EndpointId lastFixedEndpoint = emberAfEndpointFromIndex(static_cast<uint16_t>(fixedEndpointCount - 1));
     mFirstDynamicEndpoint              = static_cast<EndpointId>(lastFixedEndpoint + 1);
 
     if (mFirstDynamicEndpoint != EndpointIdAllocator::kFirstEndpointId)
     {
-        ChipLogError(DeviceLayer,
-                     "First dynamic endpoint %u does not match the endpointId allocation base %u: the ZAP fixed endpoint layout "
+        DXH_LOG_ERROR("First dynamic endpoint %u does not match the endpointId allocation base %u: the ZAP fixed endpoint layout "
                      "and EndpointIdAllocator disagree",
                      mFirstDynamicEndpoint, EndpointIdAllocator::kFirstEndpointId);
     }
@@ -699,8 +699,7 @@ void BridgeEndpointManager::Initialize()
     // used by dynamic endpoints. Disable it so that it is not exposed.
     emberAfEndpointEnableDisable(lastFixedEndpoint, false);
 
-    ChipLogProgress(DeviceLayer,
-                    "Dynamic bridged endpoints: %zu slots (placeholder endpoint %u disabled); endpointIds persist from %u to "
+    DXH_LOG_INFO("Dynamic bridged endpoints: %zu slots (placeholder endpoint %u disabled); endpointIds persist from %u to "
                     "0x%04X",
                     kMaxDevices, lastFixedEndpoint, EndpointIdAllocator::kFirstEndpointId, EndpointIdAllocator::kLastEndpointId);
 }
@@ -751,15 +750,15 @@ bool BridgeEndpointManager::ClearSdkEndpoint(uint16_t slot, EndpointId endpointI
     // being too small) can leave the slot populated but disabled. The normal
     // clear path skips such a slot, so enable it once and run the SDK's own
     // shutdown path to remove the leftovers this AddDevice attempt created.
-    ChipLogError(DeviceLayer, "Dynamic endpoint %u in slot %u is disabled but still registered; forcing cleanup", endpointId, slot);
+    DXH_LOG_ERROR("Dynamic endpoint %u in slot %u is disabled but still registered; forcing cleanup", endpointId, slot);
     if (!emberAfEndpointEnableDisable(endpointId, true))
     {
-        ChipLogError(DeviceLayer, "Could not enable orphaned endpoint %u (slot %u) for cleanup", endpointId, slot);
+        DXH_LOG_ERROR("Could not enable orphaned endpoint %u (slot %u) for cleanup", endpointId, slot);
         return false;
     }
     if (emberAfClearDynamicEndpoint(slot) != endpointId)
     {
-        ChipLogError(DeviceLayer, "Orphaned endpoint %u (slot %u) could not be cleared", endpointId, slot);
+        DXH_LOG_ERROR("Orphaned endpoint %u (slot %u) could not be cleared", endpointId, slot);
         return false;
     }
     return true;
@@ -772,7 +771,7 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
 
     if (mFirstDynamicEndpoint == kInvalidEndpointId)
     {
-        ChipLogError(DeviceLayer, "BridgeEndpointManager::Initialize() has not run; refusing to add \"%s\"", device->GetName());
+        DXH_LOG_ERROR("BridgeEndpointManager::Initialize() has not run; refusing to add \"%s\"", device->GetName());
         mLastAddError = AddDeviceError::kNotInitialized;
         return -1;
     }
@@ -788,12 +787,12 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
         }
         if (mDevices[i] == device)
         {
-            ChipLogProgress(DeviceLayer, "Device \"%s\" is already added at slot %zu", device->GetName(), i);
+            DXH_LOG_INFO("Device \"%s\" is already added at slot %zu", device->GetName(), i);
             return static_cast<int>(i);
         }
         if (std::strcmp(mDevices[i]->GetUniqueId(), device->GetUniqueId()) == 0)
         {
-            ChipLogError(DeviceLayer, "Device \"%s\" repeats the UniqueId already added at slot %zu", device->GetName(), i);
+            DXH_LOG_ERROR("Device \"%s\" repeats the UniqueId already added at slot %zu", device->GetName(), i);
             mLastAddError = AddDeviceError::kDuplicateDevice;
             return -1;
         }
@@ -805,7 +804,7 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
     const auto stableUid = model::StableUidFromUniqueId(device->GetUniqueId());
     if (!stableUid.has_value())
     {
-        ChipLogError(DeviceLayer, "Device \"%s\" has no valid 32-hex UniqueId; refusing to allocate an endpoint",
+        DXH_LOG_ERROR("Device \"%s\" has no valid 32-hex UniqueId; refusing to allocate an endpoint",
                      device->GetName());
         mLastAddError = AddDeviceError::kInvalidStableUid;
         return -1;
@@ -917,7 +916,7 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
 
     if (endpointType == nullptr)
     {
-        ChipLogError(DeviceLayer, "Unsupported device kind %u for \"%s\"", static_cast<unsigned>(device->GetKind()),
+        DXH_LOG_ERROR("Unsupported device kind %u for \"%s\"", static_cast<unsigned>(device->GetKind()),
                      device->GetName());
         mLastAddError = AddDeviceError::kEndpointCreateFailed;
         return -1;
@@ -928,7 +927,7 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
     const uint8_t serverClusterCount = emberAfClusterCountForEndpointType(endpointType, /* server = */ true);
     if (serverClusterCount == 0)
     {
-        ChipLogError(DeviceLayer, "Endpoint template for \"%s\" has no server clusters", device->GetName());
+        DXH_LOG_ERROR("Endpoint template for \"%s\" has no server clusters", device->GetName());
         mLastAddError = AddDeviceError::kEndpointCreateFailed;
         return -1;
     }
@@ -936,7 +935,7 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
     const int slotIndex = FindFreeSlot();
     if (slotIndex < 0)
     {
-        ChipLogError(DeviceLayer, "Endpoint capacity exhausted: all %zu dynamic slots are in use", kMaxDevices);
+        DXH_LOG_ERROR("Endpoint capacity exhausted: all %zu dynamic slots are in use", kMaxDevices);
         mLastAddError = AddDeviceError::kNoFreeSlot;
         return -1;
     }
@@ -947,13 +946,13 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
     {
         if (acquired.error == EndpointIdAllocator::Error::kInvalidUid)
         {
-            ChipLogError(DeviceLayer, "Device \"%s\" has the all-zero StableUid; refusing to allocate an endpoint",
+            DXH_LOG_ERROR("Device \"%s\" has the all-zero StableUid; refusing to allocate an endpoint",
                          device->GetName());
             mLastAddError = AddDeviceError::kInvalidStableUid;
             return -1;
         }
 
-        ChipLogError(DeviceLayer, "No endpointId for \"%s\": %s", device->GetName(),
+        DXH_LOG_ERROR("No endpointId for \"%s\": %s", device->GetName(),
                      acquired.error == EndpointIdAllocator::Error::kIdSpaceExhausted ? "the 16-bit endpointId space is exhausted"
                                                                                      : "all 255 endpointIds are active");
         mLastAddError = acquired.error == EndpointIdAllocator::Error::kIdSpaceExhausted
@@ -995,12 +994,11 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
 
     if (endpointErr != CHIP_NO_ERROR)
     {
-        ChipLogError(DeviceLayer, "Failed to create dynamic endpoint %u (slot %zu) for \"%s\": %" CHIP_ERROR_FORMAT,
+        DXH_LOG_ERROR("Failed to create dynamic endpoint %u (slot %zu) for \"%s\": %" CHIP_ERROR_FORMAT,
                      endpointId, slot, device->GetName(), endpointErr.Format());
         if (!ClearSdkEndpoint(static_cast<uint16_t>(slot), endpointId))
         {
-            ChipLogError(DeviceLayer,
-                         "SDK still reports endpoint %u in slot %zu after the failed add; manager state is rolled back",
+            DXH_LOG_ERROR("SDK still reports endpoint %u in slot %zu after the failed add; manager state is rolled back",
                          endpointId, slot);
         }
         ResetSlotData(slot);
@@ -1029,16 +1027,14 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
 
     if (registrationErr != CHIP_NO_ERROR)
     {
-        ChipLogError(DeviceLayer,
-                     "Failed to register Bridged Device Basic Information for \"%s\" at endpoint %u: %" CHIP_ERROR_FORMAT,
+        DXH_LOG_ERROR("Failed to register Bridged Device Basic Information for \"%s\" at endpoint %u: %" CHIP_ERROR_FORMAT,
                      device->GetName(), endpointId, registrationErr.Format());
         // The cluster object is constructed even when Register() fails; this
         // destroys it (and unregisters it if it did get linked).
         (void) device->Unregister();
         if (!ClearSdkEndpoint(static_cast<uint16_t>(slot), endpointId))
         {
-            ChipLogError(DeviceLayer,
-                         "SDK still reports endpoint %u in slot %zu after the BDBI failure; manager state is rolled back",
+            DXH_LOG_ERROR("SDK still reports endpoint %u in slot %zu after the BDBI failure; manager state is rolled back",
                          endpointId, slot);
         }
         ResetSlotData(slot);
@@ -1052,7 +1048,7 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
     device->InitializeMatterClusters();
     RecordPublication(*stableUid, endpointId, true);
 
-    ChipLogProgress(DeviceLayer, "Added %s device \"%s\" at endpoint %u (slot %zu)", model::DeviceKindName(device->GetKind()),
+    DXH_LOG_INFO("Added %s device \"%s\" at endpoint %u (slot %zu)", model::DeviceKindName(device->GetKind()),
                     device->GetName(), endpointId, slot);
     return slotIndex;
 }
@@ -1078,7 +1074,7 @@ int BridgeEndpointManager::RemoveDevice(BridgedDevice * device)
         {
             // Keep the slot bookkeeping so a later retry can finish the
             // removal; do not release the allocator id or emit a tombstone.
-            ChipLogError(DeviceLayer, "Failed to clear dynamic endpoint %u (slot %zu) for \"%s\"; keeping the slot for retry",
+            DXH_LOG_ERROR("Failed to clear dynamic endpoint %u (slot %zu) for \"%s\"; keeping the slot for retry",
                          endpointId, slot, device->GetName());
             return -1;
         }
@@ -1089,12 +1085,12 @@ int BridgeEndpointManager::RemoveDevice(BridgedDevice * device)
 
         if (!mEndpointIdAllocator.Release(stableUid))
         {
-            ChipLogError(DeviceLayer, "EndpointIdAllocator had no active record for \"%s\" (endpoint %u)", device->GetName(),
+            DXH_LOG_ERROR("EndpointIdAllocator had no active record for \"%s\" (endpoint %u)", device->GetName(),
                          endpointId);
         }
         RecordPublication(stableUid, endpointId, false);
 
-        ChipLogProgress(DeviceLayer, "Removed device \"%s\" from endpoint %u (slot %zu)", device->GetName(), endpointId, slot);
+        DXH_LOG_INFO("Removed device \"%s\" from endpoint %u (slot %zu)", device->GetName(), endpointId, slot);
         return static_cast<int>(slot);
     }
 
