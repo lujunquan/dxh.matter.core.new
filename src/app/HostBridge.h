@@ -2,14 +2,14 @@
  *    Copyright (c) 2026 DUWI Matter Bridge Authors
  *    SPDX-License-Identifier: Apache-2.0
  *
- * HostBridge: first-phase composition root for the real v2 path
+ * HostBridge: composition root of the single-process v2 bridge
  * (HostRuntime + MatterRuntime).
  *
  * STARTUP (called from ApplicationInit(), Matter thread)
  * ------------------------------------------------------
  *   BridgeEndpointManager::Instance().Initialize();
+ *   auto bridge = HostBridge::CreateFromEnvironment(); // nullptr -> fail fast
  *   MatterRuntime::Instance().Initialize();            // installs its handlers
- *   auto bridge = HostBridge::CreateFromEnvironment(); // nullptr -> legacy mock
  *   bridge->Start();
  *
  * Start() creates ONE host worker thread.  That thread is the only thread
@@ -76,8 +76,7 @@
  * AppConfig.systemConfig.httpServiceListenPort is a valid port.  When the
  * DXH_ADMIN_TOKEN environment variable is non-empty every admin route requires
  * a matching Bearer token; otherwise the server runs unauthenticated (matching
- * the dxh.homekit.core baseline).  The no-config MockDeviceAdapter path never
- * reaches this code.
+ * the dxh.homekit.core baseline).
  * The HTTP thread reads only the cached status snapshot (mutated on the host
  * worker / Matter thread) and posts commissioning-window work to the Matter
  * thread through MatterAdmin (PlatformMgr().ScheduleWork()); it never calls
@@ -101,8 +100,7 @@
  * `current` back and then ask the Matter event loop to stop, so the service
  * manager restarts the binary from the symlink; kError is logged and the
  * normal boot continues.  With DXH_OTA_ROOT unset/empty no gate exists and
- * the existing startup path is untouched.  The no-config MockDeviceAdapter
- * path never constructs HostBridge and is untouched too.
+ * the existing startup path is untouched.
  */
 
 #pragma once
@@ -150,11 +148,11 @@ public:
     static std::string AppConfigPath();
 
     /// Loads HostConfig (LoadDefaultHostConfig) and AppConfig (AppConfigPath)
-    /// and, when both load, builds the real-path bridge.  Returns nullptr and
-    /// logs why when either configuration is not loadable: the caller then
-    /// keeps the legacy MockDeviceAdapter path.  Matter thread only; this
-    /// function only reads files and logs, it creates no threads and touches
-    /// no Matter objects.
+    /// and, when both load, builds the bridge.  Returns nullptr and logs why
+    /// when either configuration is not loadable: BridgeApplication::Init()
+    /// then fails fast (exit status 1).  Matter thread only; this function
+    /// only reads files and logs, it creates no threads and touches no Matter
+    /// objects.
     static std::shared_ptr<HostBridge> CreateFromEnvironment();
 
     ~HostBridge();
@@ -181,6 +179,10 @@ public:
     /// (0 when it is not running: no configured port or bind error).
     std::uint16_t AdminHttpPort() const;
     bool IsAdminHttpRunning() const;
+
+    /// Host short code (HostConfig k1, e.g. "57515651"): the suffix of the
+    /// factory-default bridge node name ("DUWI Bridge <short code>").
+    const std::string & ShortCode() const { return mOptions.shortCode; }
 
 private:
     struct PostedApply;

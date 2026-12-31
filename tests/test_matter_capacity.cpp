@@ -5,8 +5,8 @@
  * Host-only tests for the v2 255-endpoint capacity pre-work:
  *   - EndpointIdAllocator boundary behavior used by BridgeEndpointManager
  *     (255 active, ids beyond 257 up to 0xFFFE, tombstones, restore),
- *   - parsing the existing FNV-derived 32-hex UniqueID as a StableUid without
- *     changing the UniqueID output,
+ *   - StableUid <-> 32-hex UniqueID round-trip (model::ToUniqueId /
+ *     StableUidFromUniqueId),
  *   - EndpointPublicationJournal pending-list / callback semantics.
  *
  * This does NOT exercise connectedhomeip: the Matter endpoint stack, the SDK
@@ -14,7 +14,6 @@
  * still unverified here.
  */
 
-#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -22,7 +21,6 @@
 
 #include "bridge/EndpointIdAllocator.h"
 #include "bridge/EndpointPublicationJournal.h"
-#include "bridge/StableId.h"
 #include "model/EntityTypes.h"
 
 namespace {
@@ -57,37 +55,26 @@ dxh::model::StableUid TestUid(uint32_t number)
     return uid;
 }
 
-void TestUniqueIdIdentityIsUnchanged()
+void TestUniqueIdRoundTrip()
 {
-    // Golden values of MakeStableUniqueId as shipped before the capacity work.
-    // The allocation rework must not change the exposed UniqueID at all.
-    struct Golden
+    // The device's UniqueID is model::ToUniqueId(stableUid); AddDevice()
+    // parses exactly that value back into the allocator's StableUid key.
+    for (uint32_t i = 0; i < 4; ++i)
     {
-        const char * physicalId;
-        const char * uniqueId;
-    };
-    const Golden goldens[] = {
-        { "duwi-lamp-001", "B94A1285DBA121A796F14435D72B9F79" },
-        { "duwi-lamp-002", "B94A1385DBA1235AB57EBB6906FD99C6" },
-        { "duwi-sensor-001", "D62698E37A13F37B4A9C3EB5F1CFB179" },
-        { "duwi-curtain-001", "B8A9F77B524477F586B4976FCF2936C3" },
-    };
-
-    for (const Golden & golden : goldens)
-    {
-        const std::string text = dxh::bridge::MakeStableUniqueId("duwi", golden.physicalId);
-        CHECK(text == golden.uniqueId);
+        const dxh::model::StableUid uid = TestUid(i + 1);
+        const std::string text          = dxh::model::ToUniqueId(uid);
+        CHECK(text.size() == 32);
 
         const auto parsed = dxh::model::StableUidFromUniqueId(text);
         CHECK(parsed.has_value());
         if (parsed)
         {
+            CHECK(*parsed == uid);
             CHECK(dxh::model::ToUniqueId(*parsed) == text);
-            CHECK(!std::all_of(parsed->begin(), parsed->end(), [](uint8_t value) { return value == 0; }));
         }
     }
 
-    CHECK(!dxh::model::StableUidFromUniqueId("B94A1285DBA121A796F14435D72B9F7").has_value());
+    CHECK(!dxh::model::StableUidFromUniqueId("5AA5000000000000000000000000001").has_value());
 }
 
 void TestCapacityAndTombstonesPast257()
@@ -247,7 +234,7 @@ void TestPublicationJournal()
 
 int main()
 {
-    TestUniqueIdIdentityIsUnchanged();
+    TestUniqueIdRoundTrip();
     TestCapacityAndTombstonesPast257();
     TestIdSpaceEndsAt0xFFFE();
     TestRestoreValidationLeavesAllocatorUnchanged();

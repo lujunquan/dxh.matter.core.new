@@ -63,7 +63,7 @@
       "problemMatcher": []
     },
     {
-      "label": "build core tests",
+      "label": "build host unit tests",
       "type": "shell",
       "command": "${workspaceFolder}/scripts/test.sh",
       "options": {
@@ -81,7 +81,7 @@
       }
     },
     {
-      "label": "build core tests only",
+      "label": "build host unit tests only",
       "detail": "只编译、不运行宿主单测，供 CodeLLDB 调试单测使用",
       "type": "shell",
       "command": "${workspaceFolder}/scripts/test.sh",

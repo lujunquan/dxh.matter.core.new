@@ -25,8 +25,9 @@
  *
  * The composition root (HostBridge::CreateFromEnvironment) installs the
  * process-wide default Logger and redirects Matter SDK ChipLog records into
- * it.  Until a Logger is installed (unit tests, the MockDeviceAdapter path)
- * the macros expand to a no-op.  All Logger methods are thread-safe.
+ * it.  Until a Logger is installed (unit tests, or before the composition
+ * root installs it) the macros expand to a no-op.  All Logger methods are
+ * thread-safe.
  *
  * SDK-free: no connectedhomeip header may be included here.
  */

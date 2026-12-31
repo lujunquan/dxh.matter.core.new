@@ -9,8 +9,11 @@
  * Scope: complete EntityRecord rows plus the durable endpoint publication
  * table (stableUid -> endpointId). Schema version 3 has:
  *   schema_migration      version, name, applied_at (one row per applied step)
- *   entity                one row per EntityRecord; NULL in a state column
- *                         means the optional field is absent (never 0)
+ *   entity                one row per EntityRecord; metadata stays relational
+ *                         and EntityState is stored as canonical JSON in
+ *                         state_json (state_version identifies its encoding;
+ *                         an absent JSON member means the optional field is
+ *                         absent, never 0)
  *   endpoint_publication  stableUid, endpointId, uniqueId, profile,
  *                         profileRevision, configurationVersion, active
  *   binding               DUWI cloud binding rows (schema v2)
@@ -121,9 +124,10 @@ struct StoredBinding
 class StateStore
 {
 public:
-    static constexpr int kSchemaVersion      = 3;
-    static constexpr uint16_t kMinEndpointId = 3;
-    static constexpr uint16_t kMaxEndpointId = 0xFFFE;
+    static constexpr int kSchemaVersion            = 3;
+    static constexpr int kEntityStateSchemaVersion = 1;
+    static constexpr uint16_t kMinEndpointId       = 3;
+    static constexpr uint16_t kMaxEndpointId       = 0xFFFE;
 
     StateStore();
     ~StateStore();
@@ -186,8 +190,7 @@ public:
     /// entity_source_key_unique index. Returns kNotFound when no row exists;
     /// `out` is reset on every non-kOk result. Loaded records have hostEpoch
     /// empty and revision 0, exactly like LoadEntity().
-    StateStoreStatus LoadEntityBySourceKey(const model::SourceKey & sourceKey,
-                                           std::optional<model::EntityRecord> & out) const;
+    StateStoreStatus LoadEntityBySourceKey(const model::SourceKey & sourceKey, std::optional<model::EntityRecord> & out) const;
 
     StateStoreStatus CountEntities(uint64_t & out) const;
 

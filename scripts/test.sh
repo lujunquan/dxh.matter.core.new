@@ -16,7 +16,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CXX="${CXX:-c++}"
 OUT_DIR="${DXH_TEST_OUT_DIR:-${ROOT}/out/tests}"
-CORE_BINARY="${OUT_DIR}/dxh-core-tests"
 DOMAIN_BINARY="${OUT_DIR}/dxh-domain-tests"
 CATALOG_BINARY="${OUT_DIR}/dxh-catalog-tests"
 QUEUE_BINARY="${OUT_DIR}/dxh-event-queue-tests"
@@ -39,12 +38,6 @@ run_test_binary() {
     "${binary}"
 }
 
-CORE_SOURCES=(
-    "${ROOT}/tests/test_core.cpp"
-    "${ROOT}/src/adapters/MockDeviceAdapter.cpp"
-    "${ROOT}/src/bridge/StableId.cpp"
-)
-
 DOMAIN_SOURCES=(
     "${ROOT}/tests/test_domain.cpp"
     "${ROOT}/src/bridge/EndpointIdAllocator.cpp"
@@ -64,14 +57,6 @@ QUEUE_SOURCES=(
     "${ROOT}/tests/test_event_queue.cpp"
     "${ROOT}/src/host/EventQueue.cpp"
 )
-
-echo "Compiling core tests with ${CXX}"
-"${CXX}" \
-    "${COMMON_FLAGS[@]}" \
-    "${CORE_SOURCES[@]}" \
-    -o "${CORE_BINARY}"
-
-run_test_binary "${CORE_BINARY}"
 
 echo "Compiling domain tests with ${CXX}"
 "${CXX}" \

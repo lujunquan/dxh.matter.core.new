@@ -60,23 +60,13 @@
       "stopOnEntry": false
     },
     {
-      "name": "Debug core tests",
-      "type": "lldb",
-      "request": "launch",
-      "program": "${workspaceFolder}/out/tests/dxh-core-tests",
-      "cwd": "${workspaceFolder}",
-      "terminal": "integrated",
-      "preLaunchTask": "build core tests only",
-      "stopOnEntry": false
-    },
-    {
       "name": "Debug domain tests",
       "type": "lldb",
       "request": "launch",
       "program": "${workspaceFolder}/out/tests/dxh-domain-tests",
       "cwd": "${workspaceFolder}",
       "terminal": "integrated",
-      "preLaunchTask": "build core tests only",
+      "preLaunchTask": "build host unit tests only",
       "stopOnEntry": false
     },
     {
@@ -86,7 +76,7 @@
       "program": "${workspaceFolder}/out/tests/dxh-catalog-tests",
       "cwd": "${workspaceFolder}",
       "terminal": "integrated",
-      "preLaunchTask": "build core tests only",
+      "preLaunchTask": "build host unit tests only",
       "stopOnEntry": false
     },
     {
@@ -96,7 +86,7 @@
       "program": "${workspaceFolder}/out/tests/dxh-event-queue-tests",
       "cwd": "${workspaceFolder}",
       "terminal": "integrated",
-      "preLaunchTask": "build core tests only",
+      "preLaunchTask": "build host unit tests only",
       "stopOnEntry": false
     }
   ]

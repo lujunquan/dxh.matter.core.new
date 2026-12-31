@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -21,6 +22,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "duwi/JsonValue.h"
 #include "platform/SetupPasscode.h"
 
 namespace dxh::host {
@@ -48,30 +50,8 @@ enum EntityColumn : int
     kEntitySourceSubTypeNo,
     kEntityModel,
     kEntityFirmware,
-    kEntityOnOff,
-    kEntityBrightnessPercent,
-    kEntityColorTemperatureKelvin,
-    kEntityColorHueDegrees,
-    kEntityColorSaturationPercent,
-    kEntityLiftPercent,
-    kEntityTargetLiftPercent,
-    kEntityTiltDegrees,
-    kEntityTargetTiltDegrees,
-    kEntityWindowMotion,
-    kEntityTemperatureCentiC,
-    kEntityTargetTemperatureCentiC,
-    kEntityHumidityBasisPoints,
-    kEntityIlluminanceLux,
-    kEntityCo2Ppm,
-    kEntityTvocUgM3,
-    kEntityPm25UgM3,
-    kEntityPm10UgM3,
-    kEntityIaqValue,
-    kEntityAirQuality,
-    kEntityOccupied,
-    kEntityMotionDetected,
-    kEntityHvacMode,
-    kEntityVentilationMode,
+    kEntityStateVersion,
+    kEntityStateJson,
     kEntityHostSequence,
     kEntitySyncHostSequences,
 };
@@ -94,30 +74,8 @@ constexpr const char * kEntityColumns[] = {
     "source_sub_type_no",
     "model",
     "firmware",
-    "on_off",
-    "brightness_percent",
-    "color_temperature_kelvin",
-    "color_hue_degrees",
-    "color_saturation_percent",
-    "lift_percent",
-    "target_lift_percent",
-    "tilt_degrees",
-    "target_tilt_degrees",
-    "window_motion",
-    "temperature_centi_c",
-    "target_temperature_centi_c",
-    "humidity_basis_points",
-    "illuminance_lux",
-    "co2_ppm",
-    "tvoc_ug_m3",
-    "pm25_ug_m3",
-    "pm10_ug_m3",
-    "iaq_value",
-    "air_quality",
-    "occupied",
-    "motion_detected",
-    "hvac_mode",
-    "ventilation_mode",
+    "state_version",
+    "state_json",
     "host_sequence",
     "sync_host_sequences",
 };
@@ -173,30 +131,8 @@ CREATE TABLE entity (
     source_sub_type_no TEXT NOT NULL,
     model TEXT NOT NULL,
     firmware TEXT NOT NULL,
-    on_off INTEGER CHECK (on_off IN (0, 1)),
-    brightness_percent INTEGER CHECK (brightness_percent BETWEEN 0 AND 255),
-    color_temperature_kelvin INTEGER CHECK (color_temperature_kelvin BETWEEN 0 AND 4294967295),
-    color_hue_degrees INTEGER CHECK (color_hue_degrees BETWEEN 0 AND 65535),
-    color_saturation_percent INTEGER CHECK (color_saturation_percent BETWEEN 0 AND 255),
-    lift_percent INTEGER CHECK (lift_percent BETWEEN 0 AND 255),
-    target_lift_percent INTEGER CHECK (target_lift_percent BETWEEN 0 AND 255),
-    tilt_degrees INTEGER CHECK (tilt_degrees BETWEEN -32768 AND 32767),
-    target_tilt_degrees INTEGER CHECK (target_tilt_degrees BETWEEN -32768 AND 32767),
-    window_motion INTEGER CHECK (window_motion BETWEEN 0 AND 255),
-    temperature_centi_c INTEGER CHECK (temperature_centi_c BETWEEN -2147483648 AND 2147483647),
-    target_temperature_centi_c INTEGER CHECK (target_temperature_centi_c BETWEEN -2147483648 AND 2147483647),
-    humidity_basis_points INTEGER CHECK (humidity_basis_points BETWEEN 0 AND 65535),
-    illuminance_lux REAL,
-    co2_ppm REAL,
-    tvoc_ug_m3 REAL,
-    pm25_ug_m3 REAL,
-    pm10_ug_m3 REAL,
-    iaq_value REAL,
-    air_quality INTEGER CHECK (air_quality BETWEEN 0 AND 255),
-    occupied INTEGER CHECK (occupied IN (0, 1)),
-    motion_detected INTEGER CHECK (motion_detected IN (0, 1)),
-    hvac_mode INTEGER CHECK (hvac_mode BETWEEN 0 AND 255),
-    ventilation_mode INTEGER CHECK (ventilation_mode BETWEEN 0 AND 255)
+    state_version INTEGER NOT NULL CHECK (state_version >= 1),
+    state_json TEXT NOT NULL
 );
 
 CREATE UNIQUE INDEX entity_source_key_unique
@@ -434,8 +370,8 @@ const std::string & EntitySelectOneSql()
 const std::string & EntitySelectBySourceKeySql()
 {
     static const std::string sql = "SELECT " + JoinColumnNames(kEntityColumns, kEntityColumnCount) +
-                                   " FROM entity WHERE source_kind = ? AND house_no = ? AND terminal_sequence = ? AND "
-                                   "route_num = ? AND object_no = ?";
+        " FROM entity WHERE source_kind = ? AND house_no = ? AND terminal_sequence = ? AND "
+        "route_num = ? AND object_no = ?";
     return sql;
 }
 
@@ -517,8 +453,7 @@ StateStoreStatus ValidateEntityState(const model::EntityState & state)
     {
         return MakeStatus(StateStoreErrorCode::kInvalidArgument, "state.airQuality is not a valid AirQualityLevel");
     }
-    if (state.hvacMode.has_value() &&
-        static_cast<uint8_t>(*state.hvacMode) > static_cast<uint8_t>(model::HvacMode::kDry))
+    if (state.hvacMode.has_value() && static_cast<uint8_t>(*state.hvacMode) > static_cast<uint8_t>(model::HvacMode::kDry))
     {
         return MakeStatus(StateStoreErrorCode::kInvalidArgument, "state.hvacMode is not a valid HvacMode");
     }
@@ -528,8 +463,8 @@ StateStoreStatus ValidateEntityState(const model::EntityState & state)
         return MakeStatus(StateStoreErrorCode::kInvalidArgument, "state.ventilationMode is not a valid VentilationMode");
     }
 
-    // SQLite turns NaN into NULL, so a NaN double would silently lose the
-    // "present but NaN" distinction. Reject non-finite values instead.
+    // JSON has no NaN/Infinity representation, so a NaN double would silently
+    // lose the "present but NaN" distinction. Reject non-finite values instead.
     if ((state.illuminanceLux.has_value() && !std::isfinite(*state.illuminanceLux)) ||
         (state.co2Ppm.has_value() && !std::isfinite(*state.co2Ppm)) ||
         (state.tvocUgM3.has_value() && !std::isfinite(*state.tvocUgM3)) ||
@@ -540,6 +475,393 @@ StateStoreStatus ValidateEntityState(const model::EntityState & state)
         return MakeStatus(StateStoreErrorCode::kInvalidArgument, "a real-valued EntityState field is not finite");
     }
     return {};
+}
+
+// --- EntityState JSON encoding -------------------------------------------------
+//
+// The entity table keeps the catalog/identity metadata as relational columns
+// and stores the profile-dependent EntityState as one canonical JSON object in
+// state_json. Only present optional fields are emitted; an absent member means
+// "unknown/not supplied" (never 0/false). Types are strict: booleans are JSON
+// booleans, integers are JSON integer tokens in their original type range,
+// doubles are finite JSON numbers, enums use their stable numeric values.
+
+constexpr const char * kStateOnOff                   = "on_off";
+constexpr const char * kStateBrightnessPercent       = "brightness_percent";
+constexpr const char * kStateColorTemperatureKelvin  = "color_temperature_kelvin";
+constexpr const char * kStateColorHueDegrees         = "color_hue_degrees";
+constexpr const char * kStateColorSaturationPercent  = "color_saturation_percent";
+constexpr const char * kStateLiftPercent             = "lift_percent";
+constexpr const char * kStateTargetLiftPercent       = "target_lift_percent";
+constexpr const char * kStateTiltDegrees             = "tilt_degrees";
+constexpr const char * kStateTargetTiltDegrees       = "target_tilt_degrees";
+constexpr const char * kStateWindowMotion            = "window_motion";
+constexpr const char * kStateTemperatureCentiC       = "temperature_centi_c";
+constexpr const char * kStateTargetTemperatureCentiC = "target_temperature_centi_c";
+constexpr const char * kStateHumidityBasisPoints     = "humidity_basis_points";
+constexpr const char * kStateIlluminanceLux          = "illuminance_lux";
+constexpr const char * kStateCo2Ppm                  = "co2_ppm";
+constexpr const char * kStateTvocUgM3                = "tvoc_ug_m3";
+constexpr const char * kStatePm25UgM3                = "pm25_ug_m3";
+constexpr const char * kStatePm10UgM3                = "pm10_ug_m3";
+constexpr const char * kStateIaqValue                = "iaq_value";
+constexpr const char * kStateAirQuality              = "air_quality";
+constexpr const char * kStateOccupied                = "occupied";
+constexpr const char * kStateMotionDetected          = "motion_detected";
+constexpr const char * kStateHvacMode                = "hvac_mode";
+constexpr const char * kStateVentilationMode         = "ventilation_mode";
+
+void AddBoolMember(duwi::JsonValue::Object & members, const char * key, const std::optional<bool> & value)
+{
+    if (value.has_value())
+    {
+        members.emplace_back(key, duwi::JsonValue(*value));
+    }
+}
+
+template <typename T>
+void AddIntegerMember(duwi::JsonValue::Object & members, const char * key, const std::optional<T> & value)
+{
+    if (value.has_value())
+    {
+        members.emplace_back(key, duwi::JsonValue(static_cast<std::int64_t>(*value)));
+    }
+}
+
+template <typename Enum>
+void AddEnumMember(duwi::JsonValue::Object & members, const char * key, const std::optional<Enum> & value)
+{
+    if (value.has_value())
+    {
+        members.emplace_back(key, duwi::JsonValue(static_cast<std::int64_t>(static_cast<std::underlying_type_t<Enum>>(*value))));
+    }
+}
+
+void AddDoubleMember(duwi::JsonValue::Object & members, const char * key, const std::optional<double> & value)
+{
+    if (value.has_value())
+    {
+        members.emplace_back(key, duwi::JsonValue(*value));
+    }
+}
+
+std::string EncodeEntityState(const model::EntityState & state)
+{
+    duwi::JsonValue::Object members;
+    AddBoolMember(members, kStateOnOff, state.onOff);
+    AddIntegerMember(members, kStateBrightnessPercent, state.brightnessPercent);
+    AddIntegerMember(members, kStateColorTemperatureKelvin, state.colorTemperatureKelvin);
+    if (state.color.has_value())
+    {
+        members.emplace_back(kStateColorHueDegrees, duwi::JsonValue(static_cast<std::int64_t>(state.color->hueDegrees)));
+        members.emplace_back(kStateColorSaturationPercent,
+                             duwi::JsonValue(static_cast<std::int64_t>(state.color->saturationPercent)));
+    }
+    AddIntegerMember(members, kStateLiftPercent, state.liftPercent);
+    AddIntegerMember(members, kStateTargetLiftPercent, state.targetLiftPercent);
+    AddIntegerMember(members, kStateTiltDegrees, state.tiltDegrees);
+    AddIntegerMember(members, kStateTargetTiltDegrees, state.targetTiltDegrees);
+    AddEnumMember(members, kStateWindowMotion, state.windowMotion);
+    AddIntegerMember(members, kStateTemperatureCentiC, state.temperatureCentiC);
+    AddIntegerMember(members, kStateTargetTemperatureCentiC, state.targetTemperatureCentiC);
+    AddIntegerMember(members, kStateHumidityBasisPoints, state.humidityBasisPoints);
+    AddDoubleMember(members, kStateIlluminanceLux, state.illuminanceLux);
+    AddDoubleMember(members, kStateCo2Ppm, state.co2Ppm);
+    AddDoubleMember(members, kStateTvocUgM3, state.tvocUgM3);
+    AddDoubleMember(members, kStatePm25UgM3, state.pm25UgM3);
+    AddDoubleMember(members, kStatePm10UgM3, state.pm10UgM3);
+    AddDoubleMember(members, kStateIaqValue, state.iaqValue);
+    AddEnumMember(members, kStateAirQuality, state.airQuality);
+    AddBoolMember(members, kStateOccupied, state.occupied);
+    AddBoolMember(members, kStateMotionDetected, state.motionDetected);
+    AddEnumMember(members, kStateHvacMode, state.hvacMode);
+    AddEnumMember(members, kStateVentilationMode, state.ventilationMode);
+    return duwi::JsonValue(std::move(members)).Serialize();
+}
+
+bool ReadJsonInteger(const duwi::JsonValue & value, std::int64_t minValue, std::int64_t maxValue, std::int64_t & out)
+{
+    if (!value.IsNumber())
+    {
+        return false;
+    }
+    const std::string & token = value.NumberText();
+    if (token.find_first_of(".eE") != std::string::npos)
+    {
+        return false;
+    }
+    const std::optional<std::int64_t> parsed = value.TryInt64();
+    if (!parsed.has_value() || *parsed < minValue || *parsed > maxValue)
+    {
+        return false;
+    }
+    out = *parsed;
+    return true;
+}
+
+template <typename T>
+bool ReadJsonIntegerField(const duwi::JsonValue & value, std::optional<T> & out)
+{
+    if (out.has_value())
+    {
+        return false; // duplicate member
+    }
+    std::int64_t parsed = 0;
+    if (!ReadJsonInteger(value, static_cast<std::int64_t>(std::numeric_limits<T>::min()),
+                         static_cast<std::int64_t>(std::numeric_limits<T>::max()), parsed))
+    {
+        return false;
+    }
+    out = static_cast<T>(parsed);
+    return true;
+}
+
+bool ReadJsonBoolField(const duwi::JsonValue & value, std::optional<bool> & out)
+{
+    if (out.has_value() || !value.IsBool())
+    {
+        return false;
+    }
+    out = value.AsBool();
+    return true;
+}
+
+bool ReadJsonDoubleField(const duwi::JsonValue & value, std::optional<double> & out)
+{
+    if (out.has_value() || !value.IsNumber())
+    {
+        return false;
+    }
+    const std::optional<double> parsed = value.TryDouble();
+    if (!parsed.has_value() || !std::isfinite(*parsed))
+    {
+        return false;
+    }
+    out = *parsed;
+    return true;
+}
+
+template <typename Enum>
+bool ReadJsonEnumField(const duwi::JsonValue & value, std::uint8_t maxValue, std::optional<Enum> & out)
+{
+    if (out.has_value())
+    {
+        return false; // duplicate member
+    }
+    std::int64_t parsed = 0;
+    if (!ReadJsonInteger(value, 0, static_cast<std::int64_t>(maxValue), parsed))
+    {
+        return false;
+    }
+    out = static_cast<Enum>(static_cast<std::uint8_t>(parsed));
+    return true;
+}
+
+bool DecodeEntityState(const std::string & text, model::EntityState & out)
+{
+    std::string error;
+    const std::optional<duwi::JsonValue> parsed = duwi::JsonValue::Parse(text, &error);
+    if (!parsed.has_value() || !parsed->IsObject())
+    {
+        return false;
+    }
+
+    model::EntityState state;
+    std::optional<std::uint16_t> colorHue;
+    std::optional<std::uint8_t> colorSaturation;
+
+    for (const duwi::JsonValue::Object::value_type & member : parsed->Members())
+    {
+        const std::string & key       = member.first;
+        const duwi::JsonValue & value = member.second;
+        if (key == kStateOnOff)
+        {
+            if (!ReadJsonBoolField(value, state.onOff))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateBrightnessPercent)
+        {
+            if (!ReadJsonIntegerField(value, state.brightnessPercent))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateColorTemperatureKelvin)
+        {
+            if (!ReadJsonIntegerField(value, state.colorTemperatureKelvin))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateColorHueDegrees)
+        {
+            if (!ReadJsonIntegerField(value, colorHue))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateColorSaturationPercent)
+        {
+            if (!ReadJsonIntegerField(value, colorSaturation))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateLiftPercent)
+        {
+            if (!ReadJsonIntegerField(value, state.liftPercent))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateTargetLiftPercent)
+        {
+            if (!ReadJsonIntegerField(value, state.targetLiftPercent))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateTiltDegrees)
+        {
+            if (!ReadJsonIntegerField(value, state.tiltDegrees))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateTargetTiltDegrees)
+        {
+            if (!ReadJsonIntegerField(value, state.targetTiltDegrees))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateWindowMotion)
+        {
+            if (!ReadJsonEnumField(value, static_cast<std::uint8_t>(model::WindowMotion::kStopped), state.windowMotion))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateTemperatureCentiC)
+        {
+            if (!ReadJsonIntegerField(value, state.temperatureCentiC))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateTargetTemperatureCentiC)
+        {
+            if (!ReadJsonIntegerField(value, state.targetTemperatureCentiC))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateHumidityBasisPoints)
+        {
+            if (!ReadJsonIntegerField(value, state.humidityBasisPoints))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateIlluminanceLux)
+        {
+            if (!ReadJsonDoubleField(value, state.illuminanceLux))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateCo2Ppm)
+        {
+            if (!ReadJsonDoubleField(value, state.co2Ppm))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateTvocUgM3)
+        {
+            if (!ReadJsonDoubleField(value, state.tvocUgM3))
+            {
+                return false;
+            }
+        }
+        else if (key == kStatePm25UgM3)
+        {
+            if (!ReadJsonDoubleField(value, state.pm25UgM3))
+            {
+                return false;
+            }
+        }
+        else if (key == kStatePm10UgM3)
+        {
+            if (!ReadJsonDoubleField(value, state.pm10UgM3))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateIaqValue)
+        {
+            if (!ReadJsonDoubleField(value, state.iaqValue))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateAirQuality)
+        {
+            if (!ReadJsonEnumField(value, static_cast<std::uint8_t>(model::AirQualityLevel::kPoor), state.airQuality))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateOccupied)
+        {
+            if (!ReadJsonBoolField(value, state.occupied))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateMotionDetected)
+        {
+            if (!ReadJsonBoolField(value, state.motionDetected))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateHvacMode)
+        {
+            if (!ReadJsonEnumField(value, static_cast<std::uint8_t>(model::HvacMode::kDry), state.hvacMode))
+            {
+                return false;
+            }
+        }
+        else if (key == kStateVentilationMode)
+        {
+            if (!ReadJsonEnumField(value, static_cast<std::uint8_t>(model::VentilationMode::kIndoorLoop), state.ventilationMode))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            return false; // unknown member
+        }
+    }
+
+    if (colorHue.has_value() != colorSaturation.has_value())
+    {
+        return false;
+    }
+    if (colorHue.has_value())
+    {
+        model::HsvColor color;
+        color.hueDegrees        = *colorHue;
+        color.saturationPercent = *colorSaturation;
+        state.color             = color;
+    }
+
+    out = std::move(state);
+    return true;
 }
 
 StateStoreStatus ValidateEntityRecord(const model::EntityRecord & record)
@@ -615,44 +937,6 @@ void BindText(sqlite3_stmt * stmt, int index, const std::string & value)
     sqlite3_bind_text(stmt, index, value.c_str(), static_cast<int>(value.size()), SQLITE_TRANSIENT);
 }
 
-template <typename T>
-void BindOptionalInteger(sqlite3_stmt * stmt, int index, const std::optional<T> & value)
-{
-    if (value.has_value())
-    {
-        sqlite3_bind_int64(stmt, index, static_cast<sqlite3_int64>(*value));
-    }
-    else
-    {
-        sqlite3_bind_null(stmt, index);
-    }
-}
-
-template <typename Enum>
-void BindOptionalEnum(sqlite3_stmt * stmt, int index, const std::optional<Enum> & value)
-{
-    if (value.has_value())
-    {
-        sqlite3_bind_int64(stmt, index, static_cast<sqlite3_int64>(static_cast<std::underlying_type_t<Enum>>(*value)));
-    }
-    else
-    {
-        sqlite3_bind_null(stmt, index);
-    }
-}
-
-void BindOptionalDouble(sqlite3_stmt * stmt, int index, const std::optional<double> & value)
-{
-    if (value.has_value())
-    {
-        sqlite3_bind_double(stmt, index, *value);
-    }
-    else
-    {
-        sqlite3_bind_null(stmt, index);
-    }
-}
-
 void BindEntityRow(sqlite3_stmt * stmt, const model::EntityRecord & record)
 {
     sqlite3_bind_blob(stmt, kEntityStableUid + 1, record.stableUid.data(), static_cast<int>(record.stableUid.size()),
@@ -673,6 +957,8 @@ void BindEntityRow(sqlite3_stmt * stmt, const model::EntityRecord & record)
     BindText(stmt, kEntitySourceSubTypeNo + 1, record.sourceSubTypeNo);
     BindText(stmt, kEntityModel + 1, record.model);
     BindText(stmt, kEntityFirmware + 1, record.firmware);
+    sqlite3_bind_int64(stmt, kEntityStateVersion + 1, static_cast<sqlite3_int64>(StateStore::kEntityStateSchemaVersion));
+    BindText(stmt, kEntityStateJson + 1, EncodeEntityState(record.state));
     BindText(stmt, kEntityHostSequence + 1, record.hostSequence);
     std::string joinedHosts;
     for (const std::string & host : record.syncHostSequences)
@@ -684,40 +970,6 @@ void BindEntityRow(sqlite3_stmt * stmt, const model::EntityRecord & record)
         joinedHosts += host;
     }
     BindText(stmt, kEntitySyncHostSequences + 1, joinedHosts);
-
-    const model::EntityState & state = record.state;
-    BindOptionalInteger(stmt, kEntityOnOff + 1, state.onOff);
-    BindOptionalInteger(stmt, kEntityBrightnessPercent + 1, state.brightnessPercent);
-    BindOptionalInteger(stmt, kEntityColorTemperatureKelvin + 1, state.colorTemperatureKelvin);
-    if (state.color.has_value())
-    {
-        sqlite3_bind_int64(stmt, kEntityColorHueDegrees + 1, static_cast<sqlite3_int64>(state.color->hueDegrees));
-        sqlite3_bind_int64(stmt, kEntityColorSaturationPercent + 1, static_cast<sqlite3_int64>(state.color->saturationPercent));
-    }
-    else
-    {
-        sqlite3_bind_null(stmt, kEntityColorHueDegrees + 1);
-        sqlite3_bind_null(stmt, kEntityColorSaturationPercent + 1);
-    }
-    BindOptionalInteger(stmt, kEntityLiftPercent + 1, state.liftPercent);
-    BindOptionalInteger(stmt, kEntityTargetLiftPercent + 1, state.targetLiftPercent);
-    BindOptionalInteger(stmt, kEntityTiltDegrees + 1, state.tiltDegrees);
-    BindOptionalInteger(stmt, kEntityTargetTiltDegrees + 1, state.targetTiltDegrees);
-    BindOptionalEnum(stmt, kEntityWindowMotion + 1, state.windowMotion);
-    BindOptionalInteger(stmt, kEntityTemperatureCentiC + 1, state.temperatureCentiC);
-    BindOptionalInteger(stmt, kEntityTargetTemperatureCentiC + 1, state.targetTemperatureCentiC);
-    BindOptionalInteger(stmt, kEntityHumidityBasisPoints + 1, state.humidityBasisPoints);
-    BindOptionalDouble(stmt, kEntityIlluminanceLux + 1, state.illuminanceLux);
-    BindOptionalDouble(stmt, kEntityCo2Ppm + 1, state.co2Ppm);
-    BindOptionalDouble(stmt, kEntityTvocUgM3 + 1, state.tvocUgM3);
-    BindOptionalDouble(stmt, kEntityPm25UgM3 + 1, state.pm25UgM3);
-    BindOptionalDouble(stmt, kEntityPm10UgM3 + 1, state.pm10UgM3);
-    BindOptionalDouble(stmt, kEntityIaqValue + 1, state.iaqValue);
-    BindOptionalEnum(stmt, kEntityAirQuality + 1, state.airQuality);
-    BindOptionalInteger(stmt, kEntityOccupied + 1, state.occupied);
-    BindOptionalInteger(stmt, kEntityMotionDetected + 1, state.motionDetected);
-    BindOptionalEnum(stmt, kEntityHvacMode + 1, state.hvacMode);
-    BindOptionalEnum(stmt, kEntityVentilationMode + 1, state.ventilationMode);
 }
 
 void BindPublicationRow(sqlite3_stmt * stmt, const StoredEndpointPublication & publication)
@@ -815,73 +1067,6 @@ bool ReadSigned(sqlite3_stmt * stmt, int column, T & out)
     return true;
 }
 
-template <typename T>
-bool ReadOptionalInteger(sqlite3_stmt * stmt, int column, std::optional<T> & out)
-{
-    if (sqlite3_column_type(stmt, column) == SQLITE_NULL)
-    {
-        out.reset();
-        return true;
-    }
-    T value{};
-    if (!ReadUnsigned(stmt, column, value))
-    {
-        return false;
-    }
-    out = value;
-    return true;
-}
-
-template <typename T>
-bool ReadOptionalSigned(sqlite3_stmt * stmt, int column, std::optional<T> & out)
-{
-    if (sqlite3_column_type(stmt, column) == SQLITE_NULL)
-    {
-        out.reset();
-        return true;
-    }
-    T value{};
-    if (!ReadSigned(stmt, column, value))
-    {
-        return false;
-    }
-    out = value;
-    return true;
-}
-
-template <typename Enum>
-bool ReadOptionalEnum(sqlite3_stmt * stmt, int column, std::optional<Enum> & out)
-{
-    if (sqlite3_column_type(stmt, column) == SQLITE_NULL)
-    {
-        out.reset();
-        return true;
-    }
-    sqlite3_int64 value = 0;
-    if (!ReadInteger(stmt, column, value) || value < 0 || value > 255)
-    {
-        return false;
-    }
-    out = static_cast<Enum>(static_cast<uint8_t>(value));
-    return true;
-}
-
-bool ReadOptionalDouble(sqlite3_stmt * stmt, int column, std::optional<double> & out)
-{
-    const int type = sqlite3_column_type(stmt, column);
-    if (type == SQLITE_NULL)
-    {
-        out.reset();
-        return true;
-    }
-    if (type != SQLITE_FLOAT && type != SQLITE_INTEGER)
-    {
-        return false;
-    }
-    out = sqlite3_column_double(stmt, column);
-    return true;
-}
-
 bool ReadEntityRow(sqlite3_stmt * stmt, model::EntityRecord & record)
 {
     model::EntityRecord result;
@@ -954,8 +1139,7 @@ bool ReadEntityRow(sqlite3_stmt * stmt, model::EntityRecord & record)
     }
 
     std::string joinedHosts;
-    if (!ReadText(stmt, kEntityHostSequence, result.hostSequence) ||
-        !ReadText(stmt, kEntitySyncHostSequences, joinedHosts))
+    if (!ReadText(stmt, kEntityHostSequence, result.hostSequence) || !ReadText(stmt, kEntitySyncHostSequences, joinedHosts))
     {
         return false;
     }
@@ -965,7 +1149,7 @@ bool ReadEntityRow(sqlite3_stmt * stmt, model::EntityRecord & record)
         while (start <= joinedHosts.size())
         {
             const std::size_t comma = joinedHosts.find(',', start);
-            const std::string host = joinedHosts.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+            const std::string host  = joinedHosts.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
             if (!host.empty())
             {
                 result.syncHostSequences.push_back(host);
@@ -978,50 +1162,14 @@ bool ReadEntityRow(sqlite3_stmt * stmt, model::EntityRecord & record)
         }
     }
 
-    model::EntityState & state = result.state;
-    if (!ReadOptionalInteger(stmt, kEntityOnOff, state.onOff) ||
-        !ReadOptionalInteger(stmt, kEntityBrightnessPercent, state.brightnessPercent) ||
-        !ReadOptionalInteger(stmt, kEntityColorTemperatureKelvin, state.colorTemperatureKelvin))
+    sqlite3_int64 stateVersion = 0;
+    if (!ReadInteger(stmt, kEntityStateVersion, stateVersion) ||
+        stateVersion != static_cast<sqlite3_int64>(StateStore::kEntityStateSchemaVersion))
     {
         return false;
     }
-
-    std::optional<uint16_t> colorHue;
-    std::optional<uint8_t> colorSaturation;
-    if (!ReadOptionalInteger(stmt, kEntityColorHueDegrees, colorHue) ||
-        !ReadOptionalInteger(stmt, kEntityColorSaturationPercent, colorSaturation))
-    {
-        return false;
-    }
-    if (colorHue.has_value() != colorSaturation.has_value())
-    {
-        return false;
-    }
-    if (colorHue.has_value())
-    {
-        model::HsvColor color;
-        color.hueDegrees        = *colorHue;
-        color.saturationPercent = *colorSaturation;
-        state.color             = color;
-    }
-
-    if (!ReadOptionalInteger(stmt, kEntityLiftPercent, state.liftPercent) ||
-        !ReadOptionalInteger(stmt, kEntityTargetLiftPercent, state.targetLiftPercent) ||
-        !ReadOptionalSigned(stmt, kEntityTiltDegrees, state.tiltDegrees) ||
-        !ReadOptionalSigned(stmt, kEntityTargetTiltDegrees, state.targetTiltDegrees) ||
-        !ReadOptionalEnum(stmt, kEntityWindowMotion, state.windowMotion) ||
-        !ReadOptionalSigned(stmt, kEntityTemperatureCentiC, state.temperatureCentiC) ||
-        !ReadOptionalSigned(stmt, kEntityTargetTemperatureCentiC, state.targetTemperatureCentiC) ||
-        !ReadOptionalInteger(stmt, kEntityHumidityBasisPoints, state.humidityBasisPoints) ||
-        !ReadOptionalDouble(stmt, kEntityIlluminanceLux, state.illuminanceLux) ||
-        !ReadOptionalDouble(stmt, kEntityCo2Ppm, state.co2Ppm) || !ReadOptionalDouble(stmt, kEntityTvocUgM3, state.tvocUgM3) ||
-        !ReadOptionalDouble(stmt, kEntityPm25UgM3, state.pm25UgM3) || !ReadOptionalDouble(stmt, kEntityPm10UgM3, state.pm10UgM3) ||
-        !ReadOptionalDouble(stmt, kEntityIaqValue, state.iaqValue) ||
-        !ReadOptionalEnum(stmt, kEntityAirQuality, state.airQuality) ||
-        !ReadOptionalInteger(stmt, kEntityOccupied, state.occupied) ||
-        !ReadOptionalInteger(stmt, kEntityMotionDetected, state.motionDetected) ||
-        !ReadOptionalEnum(stmt, kEntityHvacMode, state.hvacMode) ||
-        !ReadOptionalEnum(stmt, kEntityVentilationMode, state.ventilationMode))
+    std::string stateJson;
+    if (!ReadText(stmt, kEntityStateJson, stateJson) || !DecodeEntityState(stateJson, result.state))
     {
         return false;
     }
@@ -1152,14 +1300,14 @@ StateStoreStatus ReadAppliedSchemaMigrations(sqlite3 * db, std::vector<AppliedSc
         const int expectedVersion = static_cast<int>(i) + 1;
         if (rows[i].version != expectedVersion)
         {
-            return SchemaErrorStatus("schema_migration versions are not a contiguous 1..N sequence (row " +
-                                     std::to_string(i) + " has version " + std::to_string(rows[i].version) + ")");
+            return SchemaErrorStatus("schema_migration versions are not a contiguous 1..N sequence (row " + std::to_string(i) +
+                                     " has version " + std::to_string(rows[i].version) + ")");
         }
         const char * expectedName = ExpectedSchemaMigrationName(expectedVersion);
         if (expectedName == nullptr || rows[i].name != expectedName)
         {
-            return SchemaErrorStatus("schema_migration version " + std::to_string(expectedVersion) +
-                                     " has unexpected name '" + rows[i].name + "'");
+            return SchemaErrorStatus("schema_migration version " + std::to_string(expectedVersion) + " has unexpected name '" +
+                                     rows[i].name + "'");
         }
     }
     return {};
@@ -1442,9 +1590,9 @@ void FsyncFileBestEffort(const std::string & path)
 void FsyncParentDirectoryBestEffort(const std::string & path)
 {
     const std::string::size_type slash = path.find_last_of('/');
-    const std::string directory        = slash == std::string::npos ? std::string(".")
-                                                                    : (slash == 0 ? std::string("/") : path.substr(0, slash));
-    const int fd                       = ::open(directory.c_str(), O_RDONLY);
+    const std::string directory =
+        slash == std::string::npos ? std::string(".") : (slash == 0 ? std::string("/") : path.substr(0, slash));
+    const int fd = ::open(directory.c_str(), O_RDONLY);
     if (fd < 0)
     {
         return;
@@ -1458,12 +1606,12 @@ void FsyncParentDirectoryBestEffort(const std::string & path)
 /// just because sqlite3_backup returned OK.
 StateStoreStatus VerifyMigrationBackup(const std::string & backupPath, int expectedVersion)
 {
-    sqlite3 * db       = nullptr;
+    sqlite3 * db = nullptr;
     // The snapshot copies the database header, including journal_mode=WAL,
     // as a single file. Opening such a file read-only requires existing
     // -wal/-shm sidecars, so verify our own temporary copy read-write and
     // let SQLite recreate (and clean up) them.
-    const int openRc   = sqlite3_open_v2(backupPath.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr);
+    const int openRc = sqlite3_open_v2(backupPath.c_str(), &db, SQLITE_OPEN_READWRITE, nullptr);
     StateStoreStatus result;
     if (openRc != SQLITE_OK)
     {
@@ -1555,8 +1703,8 @@ StateStoreStatus StateStore::CreateMigrationBackup(int fromVersion)
     sqlite3_backup * copy = sqlite3_backup_init(backupDb, "main", mDb, "main");
     if (copy == nullptr)
     {
-        result       = SqliteFailure(backupDb, sqlite3_extended_errcode(backupDb));
-        result.code  = StateStoreErrorCode::kBackupFailed;
+        result        = SqliteFailure(backupDb, sqlite3_extended_errcode(backupDb));
+        result.code   = StateStoreErrorCode::kBackupFailed;
         result.detail = "sqlite3_backup_init failed while saving " + backupPath + ": " + result.detail;
     }
     else
@@ -1565,9 +1713,9 @@ StateStoreStatus StateStore::CreateMigrationBackup(int fromVersion)
         const int finishRc = sqlite3_backup_finish(copy);
         if (stepRc != SQLITE_DONE || finishRc != SQLITE_OK)
         {
-            const int rc = finishRc != SQLITE_OK ? finishRc : stepRc;
-            result       = SqliteFailure(backupDb, rc);
-            result.code  = StateStoreErrorCode::kBackupFailed;
+            const int rc  = finishRc != SQLITE_OK ? finishRc : stepRc;
+            result        = SqliteFailure(backupDb, rc);
+            result.code   = StateStoreErrorCode::kBackupFailed;
             result.detail = "sqlite3_backup failed while saving " + backupPath + ": " + result.detail;
         }
     }
@@ -1585,8 +1733,7 @@ StateStoreStatus StateStore::CreateMigrationBackup(int fromVersion)
         FsyncFileBestEffort(tempPath);
         if (std::rename(tempPath.c_str(), backupPath.c_str()) != 0)
         {
-            result = MakeStatus(StateStoreErrorCode::kBackupFailed,
-                                "cannot move migration backup into place at " + backupPath);
+            result = MakeStatus(StateStoreErrorCode::kBackupFailed, "cannot move migration backup into place at " + backupPath);
         }
         else
         {
@@ -1605,9 +1752,9 @@ StateStoreStatus StateStore::CreateMigrationBackup(int fromVersion)
 
 StateStoreStatus StateStore::MigrateSchema()
 {
-    sqlite3_stmt * stmt     = nullptr;
-    StateStoreStatus status = PrepareSql(
-        mDb, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migration'", &stmt);
+    sqlite3_stmt * stmt = nullptr;
+    StateStoreStatus status =
+        PrepareSql(mDb, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migration'", &stmt);
     if (!status.ok())
     {
         return status;
@@ -1733,9 +1880,9 @@ StateStoreStatus StateStore::MigrateSchema()
 
     if (status.ok() && !appliedAny)
     {
-        status = MakeStatus(StateStoreErrorCode::kSchemaError, "no migration step from schema version " +
-                                                                    std::to_string(version) + " to " +
-                                                                    std::to_string(kSchemaVersion));
+        status = MakeStatus(StateStoreErrorCode::kSchemaError,
+                            "no migration step from schema version " + std::to_string(version) + " to " +
+                                std::to_string(kSchemaVersion));
     }
     if (status.ok())
     {
@@ -1778,8 +1925,8 @@ StateStoreStatus StateStore::ValidateSchemaAtVersion(int version) const
     if (applied.back().version != version)
     {
         return MakeStatus(StateStoreErrorCode::kSchemaError,
-                          "schema version " + std::to_string(applied.back().version) +
-                              " does not match supported version " + std::to_string(version));
+                          "schema version " + std::to_string(applied.back().version) + " does not match supported version " +
+                              std::to_string(version));
     }
 
     // Preparing the real SELECT statements proves that every required table
@@ -1806,9 +1953,8 @@ StateStoreStatus StateStore::ValidateSchemaAtVersion(int version) const
     };
     if (version >= 2)
     {
-        probes.push_back(
-            "SELECT host_sequence, short_code, house_no, lan_secret_key, host_control_mode, create_time, update_time "
-            "FROM binding LIMIT 0");
+        probes.push_back("SELECT host_sequence, short_code, house_no, lan_secret_key, host_control_mode, create_time, update_time "
+                         "FROM binding LIMIT 0");
     }
     if (version >= 3)
     {
@@ -2352,8 +2498,8 @@ StateStoreStatus StateStore::LoadBinding(const std::string & hostSequence, std::
     }
     StoredBinding row;
     if (!ReadText(stmt, 0, row.hostSequence) || !ReadText(stmt, 1, row.shortCode) || !ReadText(stmt, 2, row.houseNo) ||
-        !ReadText(stmt, 3, row.lanSecretKey) || !ReadText(stmt, 4, row.hostControlMode) ||
-        !ReadText(stmt, 5, row.createTime) || !ReadText(stmt, 6, row.updateTime))
+        !ReadText(stmt, 3, row.lanSecretKey) || !ReadText(stmt, 4, row.hostControlMode) || !ReadText(stmt, 5, row.createTime) ||
+        !ReadText(stmt, 6, row.updateTime))
     {
         return MakeStatus(StateStoreErrorCode::kCorruptData, "binding row has an unexpected column type");
     }
@@ -2377,13 +2523,14 @@ StateStoreStatus StateStore::UpdateBindingHostControlMode(const std::string & ho
         return MakeStatus(StateStoreErrorCode::kInvalidArgument, "binding hostControlMode must be 'auto' or 'lan'");
     }
     return RunInTransaction(mDb, [&] {
-        sqlite3_stmt * stmt     = nullptr;
-        StateStoreStatus status = PrepareSql(mDb,
-                                             "INSERT INTO binding (host_sequence, short_code, house_no, lan_secret_key, "
-                                             "host_control_mode, create_time, update_time) VALUES (?, '', '', '', ?, ?, ?) "
-                                             "ON CONFLICT(host_sequence) DO UPDATE SET host_control_mode = excluded.host_control_mode, "
-                                             "update_time = excluded.update_time",
-                                             &stmt);
+        sqlite3_stmt * stmt = nullptr;
+        StateStoreStatus status =
+            PrepareSql(mDb,
+                       "INSERT INTO binding (host_sequence, short_code, house_no, lan_secret_key, "
+                       "host_control_mode, create_time, update_time) VALUES (?, '', '', '', ?, ?, ?) "
+                       "ON CONFLICT(host_sequence) DO UPDATE SET host_control_mode = excluded.host_control_mode, "
+                       "update_time = excluded.update_time",
+                       &stmt);
         if (!status.ok())
         {
             return status;

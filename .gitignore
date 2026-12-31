@@ -36,3 +36,6 @@ __pycache__/
 # Local environment overrides
 .env
 .env.local
+
+# Local code-graph analysis output (graphify)
+/graphify-out/

@@ -1,15 +1,19 @@
 # dxh.matter.core — DUWI Matter Bridge Core
 
-桥接器工程:把 DUWI 智能设备以 Matter 动态 endpoint 暴露给控制器。
-总览见 [README.md](README.md),架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+单进程 C++ 桥接器工程:进程内 HostRuntime(`src/host`+`src/duwi`+`src/platform`)
+从 DUWI 云/LAN 同步设备/群组,`src/bridge` 的 MatterRuntime 把它们以 Matter 动态
+endpoint 暴露给控制器,`src/app` 负责组合根与两运行时接线。
+总览见 [README.md](README.md),架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+设计见 [docs/DESIGN.md](docs/DESIGN.md)。
 
 ## 硬性边界
 
 - **SDK 只读**:`third_party/connectedhomeip` 是 out-of-tree git submodule,
   不修改其中任何已跟踪文件。需要 SDK 侧行为时,在本工程侧适配,
   而不是改 SDK 源码。
-- 桥接逻辑只写在 `src/`,设备协议接入只通过 `src/adapters/IDeviceAdapter.h`
-  这个稳定接缝。
+- 桥接逻辑只写在 `src/`。`src/model`、`src/duwi`、`src/host`、`src/platform`
+  是 SDK 无关层,不得 include connectedhomeip 头文件;主机侧与 Matter 侧只通过
+  `src/app` 的队列/值对象交互。
 - 数据模型的事实来源是 `zap/dxh-bridge.zap` + `zap/dxh-bridge.matter`;
   两者都是提交进仓库的**输入**,不是构建产物。
 

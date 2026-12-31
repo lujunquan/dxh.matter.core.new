@@ -12,8 +12,8 @@
 
 宿主测试入口：
 
-- `./scripts/test.sh`：SDK 无关的 core/domain/catalog/event-queue 单测。
-- `./tests/run_host_tests.sh`：32 步宿主测试（需 OpenSSL、sqlite3；不依赖 Matter SDK）。
+- `./scripts/test.sh`：SDK 无关的 domain/catalog/event-queue 单测。
+- `./tests/run_host_tests.sh`：33 步宿主测试（需 OpenSSL、sqlite3；不依赖 Matter SDK）。
 - `./tests/run_matter_capacity_integration.sh`：in-process 255 endpoint provider 集成测试（需 5540 空闲）。
 
 状态口径：`PASS-HOST` 仅表示宿主代码可编译、单测通过，**不等于 Matter 控制器/认证或 Linux ARM 验收**。

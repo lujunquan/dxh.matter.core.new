@@ -19,10 +19,11 @@
 | 1 | `ma_aggregator` | 桥接设备的 parent endpoint（Identify + Descriptor） |
 | 2 | `ma_dimmablelight` | Placeholder：运行时禁用，集中声明动态 endpoint 使用的 cluster |
 
-动态 endpoint 从 3 开始：
-
-- On/Off Light：`OnOff` + `Descriptor` + 运行时注册的 BDBI
-- Temperature Sensor：`TemperatureMeasurement` + `Descriptor` + 运行时注册的 BDBI
+动态 endpoint 从 3 开始，最多 255 个同时活跃。各设备族的属性表、cluster 表与
+device type 列表声明在 `src/bridge/BridgeEndpointManager.cpp`（`DECLARE_DYNAMIC_*`
+与 `AddDevice()` 的 switch），每个动态 endpoint 还包含 `Descriptor` 与运行时注册的
+BDBI（Bridged Device Basic Information）。endpoint 2 集中声明所有动态 endpoint
+会用到的 cluster，具体列表以 `dxh-bridge.zap` / `dxh-bridge.matter` 为准。
 
 ## 修改流程
 

@@ -405,8 +405,7 @@ void MatterRuntime::ApplyRecordInternal(const model::EntityRecord & record, Appl
     }
 
     // TemperatureMeasurement is a code-driven cluster: seed its range and the
-    // measured value after the endpoint (and its cluster) exists.  This is
-    // the same sequencing BridgeApplication uses for the mock path.
+    // measured value after the endpoint (and its cluster) exists.
     if (device->GetKind() == model::DeviceKind::kTemperatureSensor)
     {
         auto & sensor = static_cast<BridgedTemperatureSensor &>(*device);

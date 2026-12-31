@@ -163,10 +163,11 @@ CT=third_party/connectedhomeip/out/darwin-arm64-chip-tool-clang/chip-tool
 # 配网 PIN：SQLite setup_pin 表 / 启动时打印的 QR 或 manual pairing code
 $CT pairing onnetwork 1 <PIN>
 $CT descriptor read parts-list 1 0
-$CT onoff read on-off 1 3
-$CT onoff toggle 1 3
-$CT temperaturemeasurement read measured-value 1 5
-$CT bridgeddevicebasicinformation read reachable 1 5
+# 动态 endpoint 号从 3 起按 stableUid 持久分配，先用 parts-list 找到实际编号
+$CT descriptor read device-type-list 1 <endpoint>
+$CT bridgeddevicebasicinformation read reachable 1 <endpoint>
+$CT onoff read on-off 1 <endpoint>
+$CT onoff toggle 1 <endpoint>
 ```
 
 macOS 使用 on-network 配网。`--ble-controller` 仅在 SDK 的 Linux/BlueZ 平台层
@@ -204,6 +205,8 @@ dsymutil out/debug/dxh-matter-bridge -o out/debug/dxh-matter-bridge.dSYM
 | `Invalid value for '--idl'` | `zap/*.matter` 不存在 | 按 `zap/README.md` 重新生成 |
 | `Dependency not allowed` / visibility 错误 | 数据模型没有通过 `${chip_root}/examples/...` 引用 | 确认 `setup.sh` 软链接存在，且 BUILD.gn 使用 examples 路径 |
 | 配网失败 | KVS 已入网 / passcode 不匹配 | 使用新的 `--KVS` 路径 |
+| 构建报 `third_party/perfetto/repo/sdk/perfetto.cc` 缺失 | `args.gni` 默认开启 tracing，而 SDK 的 perfetto 子模块未初始化 | 初始化该子模块，或传 `DXH_GN_ARGS='... matter_enable_tracing_support=false'`（VS Code 任务即如此） |
+| 启动后立即退出（退出码 1） | `HostConfig`/`AppConfig` 不可加载 | 检查 `config/hostconfig.yaml`、`config/appconfig.yaml` 或 `DXH_APP_CONFIG` |
 | 动态 endpoint 不存在 | 槽位耗尽或 ZAP placeholder 缺少 cluster | 看日志 `No free dynamic endpoint slot` / 补 ZAP |
 | 读属性返回 `Failure` | 外部属性回调未处理，或 `maxReadLength` 与声明大小不符 | 在 `BridgedAttributeAccess.cpp` 下断点 |
 

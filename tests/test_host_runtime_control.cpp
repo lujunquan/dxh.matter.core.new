@@ -278,6 +278,23 @@ void TestClearHostEntitiesAndMqttFlags()
         const dxh::host::CatalogSnapshot before = runtime.Snapshot();
         CHECK(before.records.size() == 1);
 
+        // A device that was already published: device_clear must remove the
+        // endpoint_publication row together with the entity; the later Matter
+        // endpoint retirement then sees kNotFound (stale, no tombstone to write).
+        const StableUid publishedUid = Uid(1);
+        dxh::host::StoredEndpointPublication publication;
+        publication.stableUid            = publishedUid;
+        publication.endpointId           = 42;
+        publication.uniqueId             = dxh::model::ToUniqueId(publishedUid);
+        publication.profile              = ProfileId::kOnOffLight;
+        publication.profileRevision      = 1;
+        publication.configurationVersion = 1;
+        publication.active               = true;
+        CHECK(runtime.SaveEndpointPublication(publication).ok());
+        std::vector<dxh::host::StoredEndpointPublication> publications;
+        CHECK(runtime.LoadEndpointPublications(publications).ok());
+        CHECK(publications.size() == 1);
+
         // device_clear: entities cleared, binding/control mode kept.
         const HostRuntimeMqttResult clearResult = runtime.ApplyMqttMessage(MqttCloudMessage{
             MqttCloudTopic::kTerminalService, "t",
@@ -285,6 +302,9 @@ void TestClearHostEntitiesAndMqttFlags()
         CHECK(clearResult.ok());
         CHECK(clearResult.deviceClearRequested);
         CHECK(runtime.ClearHostEntities(false).ok());
+        CHECK(runtime.LoadEndpointPublications(publications).ok());
+        CHECK(publications.empty());
+        CHECK(runtime.SetEndpointPublicationActive(publishedUid, false).code == StateStoreErrorCode::kNotFound);
         const dxh::host::CatalogSnapshot afterClear = runtime.Snapshot();
         CHECK(afterClear.records.empty());
         CHECK(afterClear.revision > before.revision);

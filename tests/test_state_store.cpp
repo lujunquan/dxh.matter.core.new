@@ -8,7 +8,7 @@
  * Manual build & run (macOS; Homebrew sqlite3 is not in the default path):
  *   c++ -std=c++17 -Wall -Wextra -Werror -pedantic -Isrc \
  *       tests/test_state_store.cpp src/model/EntityTypes.cpp src/model/UnitConversions.cpp src/model/ProfileValidation.cpp \
- *       src/host/StateStore.cpp src/host/EntityCatalog.cpp src/bridge/EndpointIdAllocator.cpp \
+ *       src/host/StateStore.cpp src/duwi/JsonValue.cpp src/host/EntityCatalog.cpp src/bridge/EndpointIdAllocator.cpp \
  *       -I/opt/homebrew/opt/sqlite/include -L/opt/homebrew/opt/sqlite/lib \
  *       -Wl,-rpath,/opt/homebrew/opt/sqlite/lib -lsqlite3 \
  *       -o out/tests/test_state_store
@@ -17,7 +17,7 @@
  * Manual build & run (Linux, sudo apt-get install libsqlite3-dev):
  *   c++ -std=c++17 -Wall -Wextra -Werror -pedantic -Isrc \
  *       tests/test_state_store.cpp src/model/EntityTypes.cpp src/model/UnitConversions.cpp src/model/ProfileValidation.cpp \
- *       src/host/StateStore.cpp src/host/EntityCatalog.cpp src/bridge/EndpointIdAllocator.cpp \
+ *       src/host/StateStore.cpp src/duwi/JsonValue.cpp src/host/EntityCatalog.cpp src/bridge/EndpointIdAllocator.cpp \
  *       -lsqlite3 -o out/tests/test_state_store
  *   ./out/tests/test_state_store
  *
@@ -186,6 +186,26 @@ struct RawDatabase
         if (sqlite3_step(stmt) == SQLITE_ROW)
         {
             value = sqlite3_column_int64(stmt, 0);
+        }
+        sqlite3_finalize(stmt);
+        return value;
+    }
+
+    std::string Text(const std::string & sql)
+    {
+        sqlite3_stmt * stmt = nullptr;
+        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK)
+        {
+            return {};
+        }
+        std::string value;
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+        {
+            const unsigned char * text = sqlite3_column_text(stmt, 0);
+            if (text != nullptr)
+            {
+                value.assign(reinterpret_cast<const char *>(text), static_cast<size_t>(sqlite3_column_bytes(stmt, 0)));
+            }
         }
         sqlite3_finalize(stmt);
         return value;
@@ -407,6 +427,17 @@ void TestEmptyDatabaseMigrationAndPragmas()
     CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
                      "('entity_source_key_unique', 'endpoint_publication_endpoint_id_unique', "
                      "'endpoint_publication_unique_id_unique')") == 3);
+    // EntityState is one JSON value column, not a wide set of state columns.
+    CHECK(raw.Scalar("SELECT count(*) FROM pragma_table_info('entity') WHERE name = 'state_json'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM pragma_table_info('entity') WHERE name = 'state_version'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM pragma_table_info('entity') WHERE name IN "
+                     "('on_off', 'brightness_percent', 'color_temperature_kelvin', "
+                     "'color_hue_degrees', 'color_saturation_percent', 'lift_percent', "
+                     "'target_lift_percent', 'tilt_degrees', 'target_tilt_degrees', "
+                     "'window_motion', 'temperature_centi_c', 'target_temperature_centi_c', "
+                     "'humidity_basis_points', 'illuminance_lux', 'co2_ppm', 'tvoc_ug_m3', "
+                     "'pm25_ug_m3', 'pm10_ug_m3', 'iaq_value', 'air_quality', 'occupied', "
+                     "'motion_detected', 'hvac_mode', 'ventilation_mode')") == 0);
     // WAL is a persistent database property.
     CHECK(raw.Scalar("SELECT count(*) FROM pragma_journal_mode WHERE journal_mode = 'wal'") == 1);
 }
@@ -434,6 +465,21 @@ void TestEntityRoundTripAllFields()
         CHECK(loaded->hostEpoch.empty());
         CHECK(loaded->revision == 0);
         CHECK(HasAllStateFields(loaded->state));
+    }
+
+    {
+        RawDatabase raw(file.path);
+        CHECK(raw.db != nullptr);
+        CHECK(raw.Scalar("SELECT state_version FROM entity WHERE stable_uid = " + HexBlobLiteral(record.stableUid)) == 1);
+        const std::string stateJson =
+            raw.Text("SELECT state_json FROM entity WHERE stable_uid = " + HexBlobLiteral(record.stableUid));
+        CHECK(!stateJson.empty());
+        CHECK(stateJson.front() == '{');
+        CHECK(stateJson.back() == '}');
+        CHECK(stateJson.find("\"on_off\":true") != std::string::npos);
+        CHECK(stateJson.find("\"color_hue_degrees\":359") != std::string::npos);
+        CHECK(stateJson.find("\"color_saturation_percent\":100") != std::string::npos);
+        CHECK(stateJson.find("\"illuminance_lux\":123.5") != std::string::npos);
     }
 
     uint64_t count = 0;
@@ -482,6 +528,11 @@ void TestEntityOptionalAbsenceAndZeroValues()
         CHECK(!loaded->state.temperatureCentiC.has_value());
         CHECK(!loaded->state.illuminanceLux.has_value());
         CHECK(!loaded->state.hvacMode.has_value());
+    }
+    {
+        RawDatabase raw(file.path);
+        CHECK(raw.db != nullptr);
+        CHECK(raw.Text("SELECT state_json FROM entity WHERE stable_uid = " + HexBlobLiteral(minimal.stableUid)) == "{}");
     }
 
     // A present-but-zero value stays present (NULL and 0 are different).
@@ -1081,6 +1132,77 @@ void TestSchemaErrorsAndCorruption()
         std::optional<EntityRecord> one;
         CHECK_ERROR(store.LoadEntity(Uid(60), one), StateStoreErrorCode::kCorruptData);
         CHECK(!one.has_value());
+    }
+}
+
+void TestStateJsonValidationAndCorruption()
+{
+    TempFile file;
+    StateStore store;
+    CHECK_OK(store.Open(file.path));
+    if (!store.IsOpen())
+    {
+        return;
+    }
+
+    EntityRecord record            = MakeMinimalRecord(90);
+    record.state.onOff             = false;
+    record.state.brightnessPercent = 0;
+    record.state.temperatureCentiC = -500;
+    record.state.illuminanceLux    = 12.5;
+    record.state.airQuality        = dxh::model::AirQualityLevel::kGood;
+    CHECK_OK(store.SaveEntity(record));
+
+    const std::string where = " WHERE stable_uid = " + HexBlobLiteral(record.stableUid);
+    auto expectCorrupt      = [&](const std::string & stateJson, int stateVersion = 1) {
+        RawDatabase raw(file.path);
+        CHECK(raw.db != nullptr);
+        CHECK(raw.Exec("UPDATE entity SET state_json = '" + stateJson + "', state_version = " + std::to_string(stateVersion) +
+                            where) == SQLITE_OK);
+        std::optional<EntityRecord> loaded;
+        CHECK_ERROR(store.LoadEntity(record.stableUid, loaded), StateStoreErrorCode::kCorruptData);
+        CHECK(!loaded.has_value());
+    };
+
+    expectCorrupt("not json");
+    expectCorrupt("[]");
+    expectCorrupt("{\"unknown\":1}");
+    expectCorrupt("{\"on_off\":1}");
+    expectCorrupt("{\"on_off\":null}");
+    expectCorrupt("{\"brightness_percent\":-1}");
+    expectCorrupt("{\"brightness_percent\":256}");
+    expectCorrupt("{\"brightness_percent\":1.5}");
+    expectCorrupt("{\"brightness_percent\":\"1\"}");
+    expectCorrupt("{\"temperature_centi_c\":2147483648}");
+    expectCorrupt("{\"window_motion\":3}");
+    expectCorrupt("{\"air_quality\":6}");
+    expectCorrupt("{\"hvac_mode\":5}");
+    expectCorrupt("{\"ventilation_mode\":4}");
+    expectCorrupt("{\"color_hue_degrees\":10}");
+    expectCorrupt("{\"illuminance_lux\":1e999}");
+    expectCorrupt("{}", 2);
+
+    // A hand-written, valid subset decodes into exactly the supplied fields.
+    {
+        RawDatabase raw(file.path);
+        CHECK(raw.db != nullptr);
+        CHECK(raw.Exec("UPDATE entity SET state_version = 1, state_json = "
+                       "'{\"on_off\":false,\"temperature_centi_c\":-500,\"illuminance_lux\":12.5,"
+                       "\"air_quality\":2}'" +
+                       where) == SQLITE_OK);
+    }
+    std::optional<EntityRecord> loaded;
+    CHECK_OK(store.LoadEntity(record.stableUid, loaded));
+    CHECK(loaded.has_value());
+    if (loaded.has_value())
+    {
+        CHECK(loaded->state.onOff.has_value() && !*loaded->state.onOff);
+        CHECK(loaded->state.temperatureCentiC.has_value() && *loaded->state.temperatureCentiC == -500);
+        CHECK(loaded->state.illuminanceLux.has_value() && *loaded->state.illuminanceLux == 12.5);
+        CHECK(loaded->state.airQuality.has_value() && *loaded->state.airQuality == dxh::model::AirQualityLevel::kGood);
+        CHECK(!loaded->state.brightnessPercent.has_value());
+        CHECK(!loaded->state.color.has_value());
+        CHECK(!loaded->state.occupied.has_value());
     }
 }
 
@@ -1687,6 +1809,7 @@ int main()
     TestExplicitTransactionsAndRollback();
     TestReopenPersistence();
     TestSchemaErrorsAndCorruption();
+    TestStateJsonValidationAndCorruption();
     TestInvalidArgumentsAndClosedStore();
     TestFactoryReset();
     TestLoadedRecordsReenterCatalogUnderNewEpoch();

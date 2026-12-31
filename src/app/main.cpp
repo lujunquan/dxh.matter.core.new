@@ -5,6 +5,7 @@
 
 #include <AppMain.h>
 
+#include "BridgeApplication.h"
 #include "HostBridge.h"
 #include "SetupPasscodeArgs.h"
 
@@ -20,5 +21,5 @@ int main(int argc, char * argv[])
     }
 
     ChipLinuxAppMainLoop();
-    return 0;
+    return dxh::app::BridgeApplication::Instance().InitFailed() ? 1 : 0;
 }

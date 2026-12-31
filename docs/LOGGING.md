@@ -122,7 +122,7 @@ DXH_LOG_INFO("endpoint %u restored for %s", endpoint, uid.c_str());
 ```
 
 - `DXH_LOG_DEBUG/INFO/WARN/ERROR/FATAL` 支持 printf 格式，编译期有
-  `format(printf)` 检查；未安装默认 logger（宿主单测、MockDeviceAdapter 路径）
+  `format(printf)` 检查；未安装默认 logger（宿主单测、或组合根安装之前）
   或级别未启用时为空操作；
 - `platform::Logger` 的所有方法线程安全，可从 Matter 线程、host worker、HTTP
   线程同时写入；

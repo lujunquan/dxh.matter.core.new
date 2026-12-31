@@ -45,7 +45,6 @@ public:
     void SetParentEndpointId(chip::EndpointId endpointId) { mParentEndpointId = endpointId; }
     chip::EndpointId GetParentEndpointId() const { return mParentEndpointId; }
 
-    const std::string & GetPhysicalId() const { return mPhysicalId; }
     model::DeviceKind GetKind() const { return mKind; }
     bool GetInitialReachable() const { return mInitialReachable; }
 
@@ -92,7 +91,6 @@ protected:
 
     char mName[kNameSize + 1]         = {};
     char mUniqueId[kUniqueIdSize + 1] = {};
-    std::string mPhysicalId;
     std::string mLocation;
     model::DeviceKind mKind            = model::DeviceKind::kOnOffLight;
     bool mInitialReachable             = false;

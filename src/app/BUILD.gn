@@ -9,11 +9,10 @@ assert(chip_build_tools)
 
 executable("dxh-matter-bridge") {
   sources = [
-    "../adapters/IDeviceAdapter.h",
-    "../adapters/MockDeviceAdapter.cpp",
-    "../adapters/MockDeviceAdapter.h",
     "../bridge/BridgeEndpointManager.cpp",
     "../bridge/BridgeEndpointManager.h",
+    "../bridge/BridgeNodeName.cpp",
+    "../bridge/BridgeNodeName.h",
     "../bridge/BridgedAttributeAccess.cpp",
     "../bridge/BridgedAttributeAccess.h",
     "../bridge/BridgedDevice.cpp",
@@ -25,8 +24,6 @@ executable("dxh-matter-bridge") {
     "../bridge/EndpointIdAllocator.h",
     "../bridge/EndpointPublicationJournal.cpp",
     "../bridge/EndpointPublicationJournal.h",
-    "../bridge/StableId.cpp",
-    "../bridge/StableId.h",
     "../duwi/CloudApi.cpp",
     "../duwi/CloudApi.h",
     "../duwi/Crypto.cpp",
@@ -99,6 +96,8 @@ executable("dxh-matter-bridge") {
     "../platform/SetupPasscode.cpp",
     "../platform/SetupPasscode.h",
     "BridgeApplication.cpp",
+    "BridgeConfigurationManager.cpp",
+    "BridgeConfigurationManager.h",
     "BridgeApplication.h",
     "HostBridge.cpp",
     "HostBridge.h",

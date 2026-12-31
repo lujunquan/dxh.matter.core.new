@@ -2,7 +2,8 @@
  *    Copyright (c) 2026 DUWI Matter Bridge Authors
  *    SPDX-License-Identifier: Apache-2.0
  *
- * SDK-independent domain model shared by adapters and the bridge layer.
+ * SDK-independent device description model shared by the host/bridge layers:
+ * DeviceKind, the per-kind state structs, DeviceState and DeviceDescriptor.
  * No connectedhomeip headers may be included here.
  */
 
@@ -78,19 +79,8 @@ enum class WindowCoveringMotion : uint8_t
     kClosing = 2,
 };
 
-/// Result type of an adapter command. Kept separate from CHIP_ERROR so that
-/// adapters can be built and tested without the Matter SDK.
-enum class AdapterStatus : uint8_t
-{
-    kOk = 0,
-    kNotSupported,
-    kInvalidArgument,
-    kNotFound,
-    kTransportError,
-};
-
-/// Kind-specific state reported by a physical device. Adapters fill exactly
-/// the alternative that matches the kind of the device they discovered.
+/// Kind-specific state of one bridged device. MatterRuntimeMapping fills
+/// exactly the alternative that matches the record's profile.
 
 struct OnOffLightState
 {
@@ -333,11 +323,11 @@ inline DeviceKind KindOf(const DeviceState & state)
     return std::visit([](const auto & value) { return std::decay_t<decltype(value)>::kKind; }, state);
 }
 
-/// Snapshot of one physical device as seen by an adapter.
+/// Snapshot of one bridged device handed to the bridge layer.
 struct DeviceDescriptor
 {
-    /// Stable identifier inside the adapter's ecosystem. Must survive reboots,
-    /// firmware upgrades and re-pairing.
+    /// Stable per-device identifier: the 32-hex stableUid rendering
+    /// (model::ToUniqueId). Used for logs / diagnostics only.
     std::string physicalId;
 
     /// User-facing name, used as the Bridged Device Basic Information node label.

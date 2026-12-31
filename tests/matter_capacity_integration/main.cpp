@@ -90,6 +90,7 @@
 #include <vector>
 
 #include "bridge/BridgeEndpointManager.h"
+#include "bridge/BridgeNodeName.h"
 #include "bridge/BridgedAttributeAccess.h"
 #include "bridge/BridgedDevice.h"
 #include "bridge/EndpointIdAllocator.h"
@@ -97,6 +98,7 @@
 #include "host/StateStore.h"
 #include "model/DeviceTypes.h"
 #include "model/EntityTypes.h"
+#include "app/BridgeConfigurationManager.h"
 
 using namespace chip;
 using namespace chip::app;
@@ -637,6 +639,66 @@ bool ReadFloat(chip::EndpointId ep, chip::ClusterId cluster, chip::AttributeId a
     return ReadAttribute(ep, cluster, attribute, read) && DecodeFloat(read, value);
 }
 
+bool ReadNodeLabel(std::string & label)
+{
+    DecodedRead read;
+    label.clear();
+    return ReadAttribute(0, Clusters::BasicInformation::Id, Clusters::BasicInformation::Attributes::NodeLabel::Id, read) &&
+        DecodeString(read, label);
+}
+
+// ---------------------------------------------------------------------------
+// EP0 node name: factory default "DUWI Bridge <host short code>", seeded only
+// while no NodeLabel is stored.
+
+void CheckBridgeNodeLabelSeed()
+{
+    std::string label;
+
+    // No stored label yet, and no short code: nothing is seeded.
+    CHECK(ReadNodeLabel(label));
+    CHECK(label.empty());
+    CHECK(dxh::bridge::SeedBridgeNodeLabel("") == dxh::bridge::NodeLabelSeedResult::kInvalidShortCode);
+    CHECK(ReadNodeLabel(label));
+    CHECK(label.empty());
+
+    // First seed wins: "DUWI Bridge " + the host short code.
+    CHECK(dxh::bridge::SeedBridgeNodeLabel("57515651") == dxh::bridge::NodeLabelSeedResult::kSeeded);
+    CHECK(ReadNodeLabel(label));
+    CHECK(label == "DUWI Bridge 57515651");
+
+    // A later seed, even with another code, never overwrites the stored name.
+    CHECK(dxh::bridge::SeedBridgeNodeLabel("99999999") == dxh::bridge::NodeLabelSeedResult::kKeptExisting);
+    CHECK(ReadNodeLabel(label));
+    CHECK(label == "DUWI Bridge 57515651");
+}
+
+// Commissioning discovery name: the DNS-SD "DN" record controllers show in
+// their accessory search list before commissioning.
+void CheckCommissionableDeviceName()
+{
+    CHECK(dxh::bridge::BuildBridgeDisplayName("57515651") == "DUWI Bridge 57515651");
+    CHECK(dxh::bridge::BuildBridgeDisplayName("").empty());
+
+    // DN is not advertised before the install.
+    CHECK(!DeviceLayer::ConfigurationMgr().IsCommissionableDeviceNameEnabled());
+
+    dxh::platform::InstallCommissionableDeviceName(dxh::bridge::BuildBridgeDisplayName("57515651"));
+    CHECK(DeviceLayer::ConfigurationMgr().IsCommissionableDeviceNameEnabled());
+    char buffer[33] = {};
+    CHECK(DeviceLayer::ConfigurationMgr().GetCommissionableDeviceName(buffer, sizeof(buffer)) == CHIP_NO_ERROR);
+    CHECK(std::strcmp(buffer, "DUWI Bridge 57515651") == 0);
+
+    // A buffer that cannot hold the name is rejected instead of truncated.
+    char small[8] = {};
+    CHECK(DeviceLayer::ConfigurationMgr().GetCommissionableDeviceName(small, sizeof(small)) == CHIP_ERROR_BUFFER_TOO_SMALL);
+
+    // An empty name leaves DN disabled.
+    dxh::platform::InstallCommissionableDeviceName("");
+    CHECK(!DeviceLayer::ConfigurationMgr().IsCommissionableDeviceNameEnabled());
+    CHECK(DeviceLayer::ConfigurationMgr().GetCommissionableDeviceName(buffer, sizeof(buffer)) == CHIP_ERROR_NOT_IMPLEMENTED);
+}
+
 // ---------------------------------------------------------------------------
 // Endpoint universe / PartsList / Descriptor / BDBI checks.
 
@@ -1167,6 +1229,9 @@ void RunFreshScenario()
     auto & runtime   = dxh::bridge::MatterRuntime::Instance();
     const auto & allocator = manager.GetEndpointIdAllocator();
 
+    CheckBridgeNodeLabelSeed();
+    CheckCommissionableDeviceName();
+
     const std::string epoch = "capacity-fresh-epoch";
     std::vector<dxh::model::EntityRecord> records = BuildInitialRecords(epoch, 1);
     CHECK(records.size() == 255);
@@ -1334,6 +1399,17 @@ void RunRestartScenario()
     CHECK(allocator.NextEndpointId() == 259);
     LogLine("[capacity] restart: restored %zu publication rows (active=%zu, tombstone=%zu), nextEndpointId=%u",
             publications.size(), activeRows, inactiveRows, allocator.NextEndpointId());
+
+    // The NodeLabel seeded by the fresh process is persisted in the KVS: a
+    // new process keeps it and never re-seeds.
+    {
+        std::string label;
+        CHECK(ReadNodeLabel(label));
+        CHECK(label == "DUWI Bridge 57515651");
+        CHECK(dxh::bridge::SeedBridgeNodeLabel("57515651") == dxh::bridge::NodeLabelSeedResult::kKeptExisting);
+        CHECK(ReadNodeLabel(label));
+        CHECK(label == "DUWI Bridge 57515651");
+    }
 
     const std::string epoch = "capacity-restart-epoch"; // different hostEpoch must not shift ids
     std::vector<dxh::model::EntityRecord> records = BuildInitialRecords(epoch, 1);

@@ -4,8 +4,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Continuous host-side test entry. Runs, in order:
-#   1. scripts/test.sh                    (core/domain/catalog/event-queue suites)
-#   2. tests/test_contract_v2.cpp         (old-skeleton contract + golden vectors)
+#   1. scripts/test.sh                    (domain/catalog/event-queue suites)
+#   2. tests/test_device_types.cpp        (DeviceTypes model contract)
 #   3. tests/test_v2_regressions.cpp      (domain audit F-01..F-04/F-11/F-12 formal regressions)
 #   4. tests/test_duwi_protocol.cpp       (DUWI protocol golden; needs OpenSSL libcrypto)
 #   5. tests/test_host_config.cpp         (HostConfig base64/k2/k3 decrypt; needs OpenSSL libcrypto)
@@ -90,15 +90,13 @@ echo "== [1/33] existing SDK-independent suites: scripts/test.sh =="
 "${ROOT}/scripts/test.sh"
 
 echo
-echo "== [2/33] v2 baseline contract suite: tests/test_contract_v2.cpp =="
+echo "== [2/33] DeviceTypes model contract suite: tests/test_device_types.cpp =="
 echo "Compiling with ${CXX}"
 "${CXX}" \
     -std=c++17 \
     -Wall -Wextra -Werror -pedantic \
     -I"${ROOT}/src" \
-    "${ROOT}/tests/test_contract_v2.cpp" \
-    "${ROOT}/src/adapters/MockDeviceAdapter.cpp" \
-    "${ROOT}/src/bridge/StableId.cpp" \
+    "${ROOT}/tests/test_device_types.cpp" \
     -o "${CONTRACT_BINARY}"
 "${CONTRACT_BINARY}"
 
@@ -260,6 +258,7 @@ if ! "${CXX}" \
     "${ROOT}/src/model/UnitConversions.cpp" \
     "${ROOT}/src/model/ProfileValidation.cpp" \
     "${ROOT}/src/host/StateStore.cpp" \
+    "${ROOT}/src/duwi/JsonValue.cpp" \
     "${ROOT}/src/host/EntityCatalog.cpp" \
     "${ROOT}/src/bridge/EndpointIdAllocator.cpp" \
     ${SQLITE_FLAGS} \
@@ -360,7 +359,6 @@ if ! "${CXX}" \
     "${ROOT}/src/bridge/EndpointIdAllocator.cpp" \
     "${ROOT}/src/bridge/EndpointPublicationJournal.cpp" \
     "${ROOT}/src/model/EntityTypes.cpp" \
-    "${ROOT}/src/bridge/StableId.cpp" \
     -o "${MATTER_CAPACITY_BINARY}"; then
     echo "error: matter capacity tests could not be compiled." >&2
     exit 1
@@ -836,6 +834,7 @@ if ! "${CXX}" \
     "${ROOT}/src/platform/HostConfig.cpp" \
     "${ROOT}/src/duwi/Crypto.cpp" \
     "${ROOT}/src/host/StateStore.cpp" \
+    "${ROOT}/src/duwi/JsonValue.cpp" \
     "${ROOT}/src/model/EntityTypes.cpp" \
     "${ROOT}/src/model/UnitConversions.cpp" \
     "${ROOT}/src/model/ProfileValidation.cpp" \

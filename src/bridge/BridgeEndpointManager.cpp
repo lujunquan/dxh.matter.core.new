@@ -799,10 +799,9 @@ int BridgeEndpointManager::AddDevice(BridgedDevice * device)
         }
     }
 
-    // The manager's current identity is the FNV-derived 32-hex UniqueID
-    // (MakeStableUniqueId). Parse exactly that value into the StableUid the
-    // allocator keys on; the UniqueID algorithm and its output are unchanged.
-    // HostRuntime will later supply the persisted StableUid directly.
+    // The device's UniqueID is model::ToUniqueId(record.stableUid) (32
+    // uppercase hex). Parse exactly that value back into the StableUid the
+    // allocator keys on.
     const auto stableUid = model::StableUidFromUniqueId(device->GetUniqueId());
     if (!stableUid.has_value())
     {
@@ -1175,18 +1174,6 @@ BridgedDevice * BridgeEndpointManager::FindByEndpoint(EndpointId endpoint) const
         return nullptr;
     }
     return mDevices[index];
-}
-
-BridgedDevice * BridgeEndpointManager::FindByPhysicalId(const std::string & physicalId) const
-{
-    for (const auto * device : mDevices)
-    {
-        if (device != nullptr && device->GetPhysicalId() == physicalId)
-        {
-            return const_cast<BridgedDevice *>(device);
-        }
-    }
-    return nullptr;
 }
 
 } // namespace dxh::bridge

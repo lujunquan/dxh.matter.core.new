@@ -23,13 +23,11 @@ fail() { printf 'FAIL  %s\n' "$1"; STATUS=1; }
 # --- 1. SDK-free boundary --------------------------------------------------
 # DESIGN.md §2.2: src/model, src/duwi, src/host, src/platform (and their
 # implementation files) must build and be testable without connectedhomeip.
-# src/adapters is still SDK-free in the current layout (AGENTS.md rule 2).
 BOUNDARY_PATHS=(
     src/model
     src/duwi
     src/host
     src/platform
-    src/adapters
 )
 EXISTING_BOUNDARY_PATHS=()
 for path in "${BOUNDARY_PATHS[@]}"; do
@@ -37,12 +35,6 @@ for path in "${BOUNDARY_PATHS[@]}"; do
         EXISTING_BOUNDARY_PATHS+=("${ROOT}/${path}")
     fi
 done
-if [[ -f "${ROOT}/src/bridge/StableId.h" ]]; then
-    EXISTING_BOUNDARY_PATHS+=("${ROOT}/src/bridge/StableId.h")
-fi
-if [[ -f "${ROOT}/src/bridge/StableId.cpp" ]]; then
-    EXISTING_BOUNDARY_PATHS+=("${ROOT}/src/bridge/StableId.cpp")
-fi
 
 SDK_INCLUDE_RE='^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"](app|app-common|lib|platform|system|data-model-providers|zap-generated|credentials|inet|setup_payload|transport|ble|crypto|protocols|access|messaging|controller|trace|pw_)/'
 if [[ ${#EXISTING_BOUNDARY_PATHS[@]} -eq 0 ]]; then

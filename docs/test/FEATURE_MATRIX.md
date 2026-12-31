@@ -87,7 +87,7 @@ Matter 层替代了 Go 的 HAP 服务。
 | 日志与上传 | lumberjack 轮转 + HTTP multipart 上传 | `Logger`/`LogUploader` 已实现 host 单测；真实服务器联调/权限/轮转长期运行未验证；配置里 `secretKey` 等敏感性由 config 管理 |
 | OTA 升级 | 下载 zip → 解压 → 覆盖二进制 → 重启，MQTT 报进度 | 已实现 manifest SHA-256/Ed25519 校验、staging、原子切换、启动确认/回滚、云 OTA 下载/ZIP/安装/MQTT 进度；缺：生产 pinned 公钥（默认只能 hash-only）、anti-downgrade、systemd 重启脚本/unit、失败回滚的进程级实测 |
 | 配置与密钥 | 配置文件明文/加密字段，启动读取 | 本地 `config/hostconfig.yaml` + `config/appconfig.yaml` 已放置且可被 `HostConfig`/`AppConfig` 成功解析（2026-12-30 验证：环境 Develop、httpServiceListenPort 10001、sqlite `db/`+`duwi.db`）；两文件被 `.gitignore` 忽略，当前权限 `0644`，生产建议 `0600`；prod 编译期 VID/PID 仍为 `0x0000` 占位并被 `#error` 拦截，未提供真实 VID/PID、DAC/PAI/factory data |
-| HostBridge 真实路径 | Go 架构服务常驻 | 需要配置加载成功才进入；配置加载失败会回退 `MockDeviceAdapter`（不建 SQLite/不连云）；真实路径日志/HTTP 线程模型已实现，但缺 systemd 守护/自启动 |
+| HostBridge 真实路径 | Go 架构服务常驻 | 需要配置加载成功才启动；配置加载失败时 fail fast（退出码 1，不建 SQLite/不连云）；日志/HTTP 线程模型已实现，但缺 systemd 守护/自启动 |
 
 ## 3. 部署与验收尚未完成
 

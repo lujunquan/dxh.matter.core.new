@@ -6,8 +6,8 @@
 
 | 入口 | 内容 | 说明 |
 |---|---|---|
-| `./scripts/test.sh` | core / domain / catalog / event-queue 四组 SDK-free 单测 | 不依赖 OpenSSL/SQLite/SDK |
-| `./tests/run_host_tests.sh` | 32 步宿主测试 | 需 OpenSSL、sqlite3；不依赖 Matter SDK |
+| `./scripts/test.sh` | domain / catalog / event-queue 三组 SDK-free 单测 | 不依赖 OpenSSL/SQLite/SDK |
+| `./tests/run_host_tests.sh` | 33 步宿主测试 | 需 OpenSSL、sqlite3；不依赖 Matter SDK |
 | `./tests/run_matter_capacity_integration.sh` | in-process 255 endpoint provider 集成测试 | 需 TCP 5540 空闲；不是控制器/ARM 验收 |
 | `./scripts/build.sh` | GN + ninja 构建 `out/debug/dxh-matter-bridge` | 需 SDK submodule 完整 |
 | `./scripts/run.sh` | 启动网关（默认 test 配网参数） | 需 `hostconfig.yaml` + `appconfig.yaml` 才进入真实 HostRuntime 路径；本地已放置两份配置（可解析，SQLite 路径按 `path/schema` 拼接并自动建目录） |
@@ -15,7 +15,7 @@
 ### run_host_tests.sh 步骤
 
 1. `scripts/test.sh`
-2. `tests/test_contract_v2.cpp` — 旧骨架契约 + golden
+2. `tests/test_device_types.cpp` — DeviceTypes 契约（DeviceKind/DeviceState/DeviceDescriptor）
 3. `tests/test_v2_regressions.cpp` — 领域回归（F-01…F-04/F-11/F-12）
 4. `tests/test_duwi_protocol.cpp` — DUWI 协议原语
 5. `tests/test_host_config.cpp` — HostConfig 加载/解密

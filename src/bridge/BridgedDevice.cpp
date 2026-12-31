@@ -103,8 +103,7 @@ WindowCovering::OperationalState ToOperationalState(model::WindowCoveringMotion 
 } // namespace
 
 BridgedDevice::BridgedDevice(const model::DeviceDescriptor & descriptor, std::string uniqueId) :
-    mPhysicalId(descriptor.physicalId), mLocation(descriptor.location), mKind(model::KindOf(descriptor.state)),
-    mInitialReachable(descriptor.reachable)
+    mLocation(descriptor.location), mKind(model::KindOf(descriptor.state)), mInitialReachable(descriptor.reachable)
 {
     Platform::CopyString(mName, descriptor.name.c_str());
     if (uniqueId.size() > kUniqueIdSize)

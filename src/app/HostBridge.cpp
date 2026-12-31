@@ -261,10 +261,8 @@ std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
     const std::optional<platform::HostConfig> hostConfig = platform::LoadDefaultHostConfig(&hostError);
     if (!hostConfig.has_value())
     {
-        ChipLogProgress(AppServer,
-                        "HostConfig not loadable (LoadDefaultHostConfig: code=%u field=%s detail=%s); using the legacy "
-                        "MockDeviceAdapter path",
-                        static_cast<unsigned>(hostError.code), hostError.field.c_str(), hostError.detail.c_str());
+        ChipLogError(AppServer, "HostConfig not loadable (LoadDefaultHostConfig: code=%u field=%s detail=%s)",
+                     static_cast<unsigned>(hostError.code), hostError.field.c_str(), hostError.detail.c_str());
         return nullptr;
     }
 
@@ -273,11 +271,9 @@ std::shared_ptr<HostBridge> HostBridge::CreateFromEnvironment()
     const std::optional<platform::AppConfig> appConfig = platform::LoadAppConfigFile(appConfigPath, &appError);
     if (!appConfig.has_value())
     {
-        ChipLogProgress(AppServer,
-                        "AppConfig not loadable at %s (code=%u section=%s field=%s detail=%s); using the legacy "
-                        "MockDeviceAdapter path",
-                        appConfigPath.c_str(), static_cast<unsigned>(appError.code), appError.section.c_str(),
-                        appError.field.c_str(), appError.detail.c_str());
+        ChipLogError(AppServer, "AppConfig not loadable at %s (code=%u section=%s field=%s detail=%s)",
+                     appConfigPath.c_str(), static_cast<unsigned>(appError.code), appError.section.c_str(),
+                     appError.field.c_str(), appError.detail.c_str());
         return nullptr;
     }
 
@@ -593,6 +589,11 @@ void HostBridge::ApplyPostedBatch(intptr_t context)
     if (batch->resetEndpointAllocator)
     {
         bridge::BridgeEndpointManager::Instance().ResetEndpointIdAllocatorForFactoryReset();
+        // The host state (entities and endpoint_publication rows) was cleared
+        // before this snapshot was posted.  Drop the publication journal for
+        // the endpoints removed here so stale activations/retirements are not
+        // written after the reset.
+        (void) bridge::BridgeEndpointManager::Instance().TakePendingEndpointPublicationChanges();
         ChipLogProgress(AppServer, "Endpoint id allocator reset after complete snapshot removal");
     }
     ChipLogProgress(AppServer,
@@ -666,6 +667,15 @@ host::StateStoreStatus HostBridge::PersistPublicationChange(const bridge::Endpoi
         const std::optional<model::EntityRecord> record = mRuntime->Find(change.stableUid);
         if (!record.has_value() || record->profile == model::ProfileId::kUnknown)
         {
+            // A retirement for a stableUid whose entity/publication row was
+            // already cleared (MQTT device_clear / terminal_unbind runs
+            // StateStore::ResetForFactoryReset() before the Matter endpoints
+            // are removed) is already reflected in storage.  Drop it instead
+            // of stalling the publication queue forever.
+            if (!change.active)
+            {
+                return {};
+            }
             return PublicationError("no known profile for publication stableUid " + model::ToUniqueId(change.stableUid));
         }
         publication.profile         = record->profile;
@@ -1158,6 +1168,13 @@ void HostBridge::PollHostOnce()
                 ChipLogProgress(AppServer, "MQTT %s: cleared host entities (binding=%d); removing endpoints and resetting Matter fabrics",
                                 clearBinding ? "terminal_unbind/terminal_clear" : "device_clear", clearBinding ? 1 : 0);
                 mProfileCache.clear();
+                {
+                    // The store reset just removed every endpoint_publication
+                    // row; discard queued changes that referenced the old rows.
+                    std::lock_guard<std::mutex> lock(mMutex);
+                    mPublicationQueue.clear();
+                }
+                mPublicationFailureLogged = false;
                 PostApply({}, mRuntime->Snapshot(), true);
                 const MatterAdminResult reset = MatterAdmin::Instance().FactoryReset();
                 if (reset.error != MatterAdminError::kNone)

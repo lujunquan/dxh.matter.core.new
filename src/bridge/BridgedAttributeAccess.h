@@ -3,8 +3,8 @@
  *    SPDX-License-Identifier: Apache-2.0
  *
  * Adapter between the ember external-attribute callbacks and the bridged
- * device objects. Commands are forwarded to the application layer through a
- * function pointer so this file stays independent from the concrete adapter.
+ * device objects. Commands are forwarded to the runtime layer through a
+ * function pointer so this file stays independent from the host runtime.
  */
 
 #pragma once

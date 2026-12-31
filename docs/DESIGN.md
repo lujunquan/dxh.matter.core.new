@@ -136,9 +136,12 @@ dxh-matter-core（一个可执行文件）
 ├── src/host/           // SDK 无关：HostRuntime、登录/令牌、目录、合并、命令路由
 ├── src/platform/       // SDK 无关：配置、SQLite、网络/硬件、本地 HTTP、日志、OTA
 ├── src/bridge/         // Matter SDK：动态 endpoint、cluster、BDBI、上报
-├── src/app/            // 组合根：SDK 初始化、HostRuntime/MatterRuntime 接线
-└── src/adapters/       // 若保留：进程内 HostRuntime 的接口适配；不再承载网络协议
+└── src/app/            // 组合根：SDK 初始化、HostRuntime/MatterRuntime 接线
 ```
+
+（v1 骨架阶段的 `src/adapters/IDeviceAdapter` + `MockDeviceAdapter` 以及
+`BridgeApplication` 的 mock 回退路径已按本设计移除；配置不可加载时桥接器
+fail fast。）
 
 依赖方向：
 
@@ -154,12 +157,9 @@ app ──▶ host ──▶ duwi / platform / model
 * `src/bridge` 只依赖 SDK 和 `model`；不能直接读 SQLite、不能 include
   云协议实现。它通过 `app` 注入的 HostRuntime 接口取快照/发命令。
 * `src/app` 是唯一同时持有 HostRuntime 和 MatterRuntime 的地方。
-* 现有 `IDeviceAdapter` 的同步 `Discover/SetOnOff` 契约不再足以表达
-  20 多类设备、运行期增删、异步确认和群组。扩展/替换为
-  `IHostRuntime`（初始快照、事件、命令提交/完成、管理操作）；`MockDeviceAdapter`
-  只作为 `tests/` 的仿真实现，放在生产 target 之外。
-* `BridgeApplication` 当前硬编码 `unique_ptr<MockDeviceAdapter>`，必须
-  改为接口/组合根注入；`BridgeEndpointManager` 不得再依赖某个 Mock。
+* v1 的同步 `IDeviceAdapter`（`Discover/SetOnOff`）契约不再足以表达
+  20 多类设备、运行期增删、异步确认和群组，已在本实现中移除；主机侧统一
+  通过 `HostRuntime` 的初始快照/事件/命令提交接口与 `MatterRuntime` 交互。
 
 ### 2.3 线程与所有权
 
@@ -578,10 +578,9 @@ C-11 AQI 映射、未知值不发布 endpoint。v1 §10.3 的数值/单位边界
   换算、规范修订讨论和全部源码证据在
   [DESIGN_V1_TWO_PROCESS.md](DESIGN_V1_TWO_PROCESS.md)。本版沿用其
   **基线事实与标准映射**，替换其架构/线程/IPC/容量/冲突取舍章节。
-* 现有 Matter 代码的关键位置：`src/app/BridgeApplication.*`（组合根、
-  当前仍绑定 Mock）、`src/adapters/IDeviceAdapter.h`（过窄的同步接口）、
-  `src/bridge/BridgeEndpointManager.*`（4-cluster 数组、未持久化的
-  endpointId）、`src/bridge/BridgedDevice.*`、
+* 关键代码位置：`src/app/BridgeApplication.*`/`HostBridge.*`（组合根）、
+  `src/bridge/MatterRuntime.*`、`src/bridge/BridgeEndpointManager.*`
+  （动态 endpoint + 持久 endpointId）、`src/bridge/BridgedDevice.*`、
   `zap/dxh-bridge.zap/.matter`、`config/CHIPProjectAppConfigCommon.h`。
 * 关键规范证据（SDK 本地）：
   `third_party/connectedhomeip/data_model/1.6.1/device_types/` 与

@@ -51,13 +51,11 @@
  * record.stableUid is the only identity.  The device is constructed with
  * UniqueID == model::ToUniqueId(record.stableUid) (32 uppercase hex), and
  * BridgeEndpointManager::AddDevice() parses exactly that UniqueID into the
- * StableUid it keys the persistent EndpointIdAllocator on.  It never calls
- * MakeStableUniqueId(adapterName, physicalId) for these endpoints, so the
- * endpointId (and the controller-visible UniqueID) is independent of adapter
- * naming and of discovery order: the same stableUid gets the same endpointId
- * again after a restart, and a different stableUid never reuses it.
- * DeviceDescriptor.physicalId is also ToUniqueId(stableUid) and is used only
- * for logs / diagnostics.
+ * StableUid it keys the persistent EndpointIdAllocator on.  The UniqueID is
+ * independent of discovery order and host naming: the same stableUid gets
+ * the same endpointId again after a restart, and a different stableUid never
+ * reuses it.  DeviceDescriptor.physicalId is also ToUniqueId(stableUid) and
+ * is used only for logs / diagnostics.
  *
  * RECORD SEMANTICS
  * ================

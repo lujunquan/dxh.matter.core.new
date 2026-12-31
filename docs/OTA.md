@@ -204,7 +204,7 @@ systemd 单元不在本仓库内。
 
 | 环境变量 | 含义 |
 |---|---|
-| `DXH_OTA_ROOT` | 非空=启用；空/未设=不构造 gate、不访问任何 OTA 路径（mock 路径也不受影响） |
+| `DXH_OTA_ROOT` | 非空=启用；空/未设=不构造 gate、不访问任何 OTA 路径 |
 | `DXH_OTA_CONFIRM_DELAY_SECONDS` | 0..86400；`HostRuntime::Initialize()` 成功后等待多久再 `ConfirmHealthy()`；默认 30；非法值按默认 |
 
 接线点（`src/app/HostBridge.cpp` / `HostBridge.h`）：

@@ -76,9 +76,9 @@ public:
     /// Adds a device as a dynamic endpoint.
     ///
     /// The endpointId comes from the persistent EndpointIdAllocator, keyed by
-    /// the device's 32-hex UniqueID parsed as a StableUid (the FNV-derived
-    /// MakeStableUniqueId value is used as today's identity; its algorithm and
-    /// output are unchanged). The slot is the first free dynamic slot.
+    /// the device's 32-hex UniqueID parsed as a StableUid: the UniqueID is
+    /// model::ToUniqueId(record.stableUid). The slot is the first free dynamic
+    /// slot.
     ///
     /// Re-adding the same device instance is idempotent and returns its slot;
     /// a different object with the same UniqueID is rejected. On any failure
@@ -97,7 +97,6 @@ public:
     int RemoveDevice(BridgedDevice * device);
 
     BridgedDevice * FindByEndpoint(chip::EndpointId endpoint) const;
-    BridgedDevice * FindByPhysicalId(const std::string & physicalId) const;
 
     /// Reason of the most recent AddDevice() failure (kNone after success).
     AddDeviceError GetLastAddError() const { return mLastAddError; }
