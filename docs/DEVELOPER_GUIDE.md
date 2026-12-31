@@ -60,7 +60,7 @@ src/
 │   ├── EntityCatalog.*             实体目录与 revision/事件
 │   ├── DeviceStateMapper.*         云端 JSON value → 规范 EntityState
 │   ├── DeviceCommandBuilder.*      规范控制请求 → DUWI commands
-│   ├── StateStore.*                领域 SQLite（schema v3 + 迁移/备份）
+│   ├── StateStore.*                领域 SQLite（schema v4 + 迁移/备份）
 │   ├── EventQueue.*                有界事件队列
 │   ├── RpsClient.* / LanUdpService.* / MqttCloudService.*
 ├── platform/                       SDK 无关平台层
@@ -131,7 +131,7 @@ config/env/prod/CHIPProjectAppConfig.h      正式环境（DUWI VID/PID）
 
 ```
 main()                                      src/app/main.cpp
- ├─ SetupPasscodeArguments                  读/生成 SQLite setup_pin → --passcode
+ ├─ SetupPasscodeArguments                  读/生成 SQLite t_setup_pin → --passcode
  ├─ ChipLinuxAppInit(argc, argv)            SDK：平台层、CHIP Server、配网参数
  │    └─ ApplicationInit()                   → BridgeApplication::Init()
  │         ├─ BridgeEndpointManager::Initialize()
@@ -253,7 +253,11 @@ HostRuntime::SubmitCommand
 - **`HostRuntime`**（约 3.7k 行，全仓最大）：
   - `Initialize()`：打开 SQLite、执行迁移、生成 `hostEpoch`、加载实体；
   - `SynchronizeOnce()`：调云登录 + 全量拉取设备/群组，`DeviceStateMapper` 映射后
-    合并到 `EntityCatalog` 并落库；
+    按同步身份（`model::SameEntityIdentity`：LAN 设备为 terminalSequence+routeNum，
+    群组/虚拟设备为 objectNo）对账：已有记录更新基础信息（名称/online/源键/路由等），
+    profile 相同则 `MergeState` 合并状态，profile 变化保留旧 profile/state 并给 warning；
+    新记录分配 stableUid 加入；不在同步清单中的本地 catalog/pending 记录从
+    `EntityCatalog` 与 StateStore 删除（`DeleteEntities`，最终以同步数据为准）；
   - `DrainRpsEvents()` / `DrainLanEvents()` / `DrainMqttEvents()`：推送通道的状态
     回填与 MQTT 命令/回执处理；
   - `SubmitCommand()`：按 `HostControlMode` 与网络状态选云端或 LAN，构造命令、
@@ -267,8 +271,8 @@ HostRuntime::SubmitCommand
   解析、单位换算、未知值不伪造）。
 - **`DeviceCommandBuilder`**：规范控制请求 → DUWI `commands` 数组
   （`{"code":...,"value":...}`，对齐 Go 字段顺序；遥控器按键不做同值短路）。
-- **`StateStore`**：领域 SQLite，schema v3（`entity`、`endpoint_publication`、
-  `binding`、`setup_pin`、`schema_migration`）；`entity` 的元数据为关系列，
+- **`StateStore`**：领域 SQLite，schema v4（`t_entity`、`t_endpoint_publication`、
+  `t_binding`、`t_setup_pin`、`t_schema_migration`）；`t_entity` 的元数据为关系列，
   `EntityState` 整体存 `state_json`（`state_version` 标识编码版本），JSON
   编解码/校验在 StateStore 内完成；版本化迁移 + 自动备份。
 - **`EventQueue`**：有界队列。
@@ -289,7 +293,7 @@ HostRuntime::SubmitCommand
   自有代码统一使用 `DXH_LOG_*`，不再直接调用 `ChipLog*`；详见 [LOGGING.md](LOGGING.md)。
 - `OtaManifest.*` / `OtaInstaller.*` / `OtaBootGate.*` / `OtaCloudUpdater.*`：
   单二进制 OTA（manifest 校验、staging、原子切换、试运行确认/回滚、云下载）。
-- `SetupPasscode.*`：首次启动随机生成合规 PIN 存 SQLite `setup_pin`。
+- `SetupPasscode.*`：首次启动随机生成合规 PIN 存 SQLite `t_setup_pin`。
 - `HostPower.*` / `SecureRandom.*`：系统重启辅助、CSPRNG（stableUid/hostEpoch）。
 
 ### 4.5 `src/bridge` — Matter 语义层
@@ -531,8 +535,8 @@ Endpoint 数量有两个同步点：
 ```bash
 CT=third_party/connectedhomeip/out/linux-x64-chip-tool-clang/chip-tool
 
-# 配网 PIN：SQLite setup_pin 表
-PIN=$(sqlite3 db/duwi.db "SELECT passcode FROM setup_pin")
+# 配网 PIN：SQLite t_setup_pin 表
+PIN=$(sqlite3 db/duwi.db "SELECT passcode FROM t_setup_pin")
 $CT pairing onnetwork 1 "$PIN"
 
 # 拓扑：endpoint 0 的 parts-list 应包含 1 和所有动态 endpoint（从 3 起）

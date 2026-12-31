@@ -235,7 +235,7 @@ CommandResult  { requestId, accepted | rejected | unsupported | timeout | indete
 单进程的启动顺序（逻辑）：
 
 1. 读 `/etc/hostconfig/hostconfig.yaml`、环境/版本；解析失败 fail fast。
-2. 打开领域 SQLite，执行版本化 migration；加载 entity、binding、
+2. 打开领域 SQLite，执行版本化 migration；加载 t_entity、t_binding、
    endpoint publication/stableUid；生成新的 `hostEpoch`。
 3. 以 DB 的 last-known snapshot 建初始实体快照（若字段缺失，不发布该
    endpoint，见 v1 5.4 的未知策略）。

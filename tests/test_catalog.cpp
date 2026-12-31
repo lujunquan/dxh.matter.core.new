@@ -39,8 +39,8 @@ SourceKey DeviceKey(const char * objectNo)
     SourceKey key;
     key.kind = dxh::model::EntityKind::kDevice;
     key.houseNo = "house-1";
-    key.terminalSequence = "terminal-1";
-    key.routeNum = 1;
+    key.terminalSequence = "";
+    key.routeNum = 0;
     key.objectNo = objectNo;
     return key;
 }
@@ -169,10 +169,23 @@ void TestSourceLookupAndSnapshot()
     CHECK(bySource && bySource->stableUid == Uid(2));
     CHECK(!catalog.FindBySource(DeviceKey("missing")).has_value());
 
+    // Two devices with the same terminal serial + route are the same sync
+    // identity even if their objectNo/deviceNo differs.
+    EntityRecord lan = MakeLamp(3, "TERM-1");
+    lan.sourceKey.terminalSequence = "TERM-A";
+    lan.sourceKey.routeNum         = 1;
+    CHECK(catalog.Add(lan));
+    EntityRecord sameIdentity = MakeLamp(4, "TERM-1-renamed");
+    sameIdentity.sourceKey.terminalSequence = "TERM-A";
+    sameIdentity.sourceKey.routeNum         = 1;
+    CHECK(!catalog.Add(sameIdentity)); // duplicate sync identity
+    const auto byIdentity = catalog.FindByIdentity(sameIdentity.sourceKey);
+    CHECK(byIdentity.has_value() && byIdentity->stableUid == Uid(3));
+
     const auto snapshot = catalog.Snapshot();
     CHECK(snapshot.hostEpoch == "epoch-2");
-    CHECK(snapshot.revision == 2);
-    CHECK(snapshot.records.size() == 2);
+    CHECK(snapshot.revision == 3);
+    CHECK(snapshot.records.size() == 3);
     CHECK(snapshot.records[0].stableUid == Uid(1));
     CHECK(snapshot.records[1].stableUid == Uid(2));
     CHECK(snapshot.records[0].hostEpoch == "epoch-2");

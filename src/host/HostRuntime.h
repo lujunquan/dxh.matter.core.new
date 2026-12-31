@@ -48,18 +48,28 @@
  * GetDevices(routeNum) and GetDeviceGroups(routeNum) (default routeNum "1",
  * matching Go's hs.Code="1").  Both calls are completed and mapped before any
  * catalog change is applied, so a transport error, a CloudApi protocol error,
- * a mapper error, a duplicate source key or a profile change for an existing
- * stable source leaves every record at its last valid value.  On any such
- * failure the availability of all known records is set to kStale (and
- * persisted), the outbox stays intact and the error is returned in
- * HostRuntimeSyncResult::status.  A successful snapshot sets availability
- * kFresh for the entities listed.
+ * a mapper error or a duplicate sync identity leaves every record at its
+ * last valid value.  On any such failure the availability of all known
+ * records is set to kStale (and persisted), the outbox stays intact and the
+ * error is returned in HostRuntimeSyncResult::status.  A successful snapshot
+ * sets availability kFresh for the entities listed.
+ *
+ * Identity for reconciliation is model::SameEntityIdentity(): devices with a
+ * controller serial (terminalSequence) match on (houseNo, terminalSequence,
+ * routeNum) regardless of deviceNo/objectNo; groups and virtual devices
+ * without a serial match on (houseNo, objectNo).  A matching local record is
+ * the same device: its basic information (source key/objectNo, name, online,
+ * routing metadata, sourceTypeNo/sourceSubTypeNo) is updated.  When the
+ * cloud profile equals the stored profile the state is merged through
+ * EntityCatalog::ApplyState(); when the profile differs the existing profile
+ * and state are kept (a type change never silently replaces DeviceTypeList
+ * under the same stableUid) and a result warning is emitted.
  *
  * Devices with isUse != 1 are filtered out (Go baseline:
  * hapdevice.go only accepts IsUse == 1).  Because such a device is absent
  * from the successful source list it is handled exactly like a device that
- * disappeared: an existing record is tombstoned (present=false), never
- * deleted.  Groups have no isUse field and are always included.
+ * disappeared: deleted from the local catalog and StateStore.  Groups have
+ * no isUse field and are always included.
  *
  * An unknown deviceTypeNo/deviceSubTypeNo (no Matter profile in
  * model::MapDeviceProfile) or an unknown deviceGroupType is recorded as an
@@ -73,8 +83,7 @@
  * EntityCatalog::ApplyState(): a field that is missing from a later cloud
  * value never clears an existing value and no 0/false is invented.  An empty
  * mapped name and online=kUnknown are also treated as "not supplied" and do
- * not overwrite the stored name/online state.  Diagnostics (sourceTypeNo,
- * sourceSubTypeNo) are set on first publication and not rewritten here.
+ * not overwrite the stored name/online state.
  *
  * A new record is added to EntityCatalog only when
  * model::IsStatePublishable(profile, state) is true.  Otherwise it is kept
@@ -82,34 +91,35 @@
  * StateStore (so a restart keeps the identity) but is absent from
  * Snapshot()/events and therefore is never published as an endpoint.  On a
  * later snapshot, once its merged state is publishable, it is Add()ed to the
- * catalog under that same stableUid.  Pending records can also be tombstoned
- * (present=false) and resurrected.  They are exposed separately through
+ * catalog under that same stableUid.  Pending records that disappear from
+ * the cloud are deleted.  They are exposed separately through
  * PendingRecords()/PendingCount() for diagnostics.
  *
- * After a successful full snapshot, any known record whose source key is not
- * in the snapshot (or whose device is isUse != 1) is marked present=false and
- * availability=kStale.  The stableUid is retained (also in StateStore), so a
- * later reappearance uses the same identity.  Snapshots still include
- * present=false tombstones so a consumer can retire endpoints.  A successful
- * empty snapshot therefore tombstones every known entity; the v1
- * candidateRemoved/confirmation safety state is not part of phase 1.
+ * The synced snapshot is authoritative for membership: after applying it,
+ * every local catalog or pending record whose identity is not in the
+ * snapshot (including legacy present=false rows and duplicates of a matched
+ * identity) is removed from EntityCatalog and deleted from StateStore
+ * (StateStore::DeleteEntities).  A consumer sees the absence in the next
+ * Snapshot() and retires the endpoint; the t_endpoint_publication row remains
+ * as an inactive tombstone so the endpointId is never reused for another
+ * stableUid.  A successful empty snapshot therefore deletes every known
+ * entity.
  *
- * A profile change for an existing source key is rejected with
- * kProfileChanged: DESIGN.md section 6.4 requires an explicit entity
- * replacement instead of silently changing DeviceTypeList under the same
- * stableUid.  Repeated SynchronizeOnce() calls with unchanged input do not
- * change a record or bump a revision.
+ * Repeated SynchronizeOnce() calls with unchanged input do not change a
+ * record or bump a revision.
  *
  * PERSISTENCE AND EVENTS
  * ======================
  * Every record changed by a synchronization is put into a dirty set and
  * written after the reconcile with one StateStore::SaveEntities() batch
- * (therefore one SQLite transaction).  If that write fails the result is
- * kPersistenceFailed, PersistencePending() stays true and the dirty set is
- * retained.  FlushPendingWrites() - or the start of the next SynchronizeOnce()
- * - retries the same batch before any cloud work; until it succeeds no new
- * cloud call is made.  Stop() also retries it and refuses to stop when the
- * flush still fails.
+ * (therefore one SQLite transaction); records removed by reconciliation are
+ * kept in a deleted set and removed with StateStore::DeleteEntities() in the
+ * same flush.  If that write fails the result is kPersistenceFailed,
+ * PersistencePending() stays true and the dirty/deleted sets are retained.
+ * FlushPendingWrites() - or the start of the next SynchronizeOnce() - retries
+ * the same batch before any cloud work; until it succeeds no new cloud call
+ * is made.  Stop() also retries it and refuses to stop when the flush still
+ * fails.
  *
  * EntityCatalog's event sink is owned by HostRuntime: catalog mutations are
  * captured as shared_ptr<const EntityRecord> in an outbox and delivered to
@@ -241,8 +251,8 @@
  * outbox.  Actual state arrives later through a cloud snapshot, RPS or LAN.
  * Builder kUnsupportedProfile/kUnsupportedAction/kUnknownProfile map to
  * kUnsupported; kMissingField/kOutOfRange/kInvalidValue map to kRejected.
- * kUnknownUid, kNotPublishable (pending record) and kNotPresent (tombstone)
- * are distinct; a cloud business error is kRejected and a transport/protocol
+ * kUnknownUid, kNotPublishable (pending record) and kNotPresent (legacy
+ * present=false record) are distinct; a cloud business error is kRejected and a transport/protocol
  * error is kIndeterminate (the request may have been delivered).
  *
  * A request is stableUid + DeviceCommandRequest; an empty requestId is
@@ -365,9 +375,9 @@ struct HostRuntimeSyncStats
     size_t publishedPending      = 0; ///< pending records that became publishable this sync
     size_t updated               = 0; ///< existing catalog records whose revision changed
     size_t unchanged             = 0; ///< existing catalog records with no change
-    size_t restored              = 0; ///< previous tombstones that reappeared (catalog records also count in updated)
-    size_t tombstoned            = 0; ///< records newly marked present=false (catalog or pending)
-    size_t pendingTotal          = 0; ///< pending records after this sync (includes tombstones)
+    size_t restored              = 0; ///< legacy present=false rows that reappeared in the cloud snapshot
+    size_t deleted               = 0; ///< local catalog/pending records removed because absent from the snapshot
+    size_t pendingTotal          = 0; ///< pending records after this sync
 };
 
 struct HostRuntimeSyncResult
@@ -832,16 +842,19 @@ public:
 
     CatalogSnapshot Snapshot() const;
     std::optional<model::EntityRecord> Find(const model::StableUid & uid) const;
+    /// Looks up a catalog/pending record by sync identity (controller serial
+    /// + route for LAN devices, objectNo otherwise; see
+    /// model::SameEntityIdentity()).
     std::optional<model::EntityRecord> FindBySource(const model::SourceKey & sourceKey) const;
 
-    /// Pending records (not in EntityCatalog) sorted by stableUid; includes
-    /// pending tombstones.  Diagnostic view only.
+    /// Pending records (not in EntityCatalog) sorted by stableUid.
+    /// Diagnostic view only.
     std::vector<model::EntityRecord> PendingRecords() const;
     size_t PendingCount() const noexcept;
 
     std::string HostEpoch() const;
-    bool PersistencePending() const noexcept { return !mDirty.empty(); }
-    size_t DirtyCount() const noexcept { return mDirty.size(); }
+    bool PersistencePending() const noexcept { return !mDirty.empty() || !mDeleted.empty(); }
+    size_t DirtyCount() const noexcept { return mDirty.size() + mDeleted.size(); }
     size_t QueuedEventCount() const noexcept { return mOutbox.size(); }
 
     /// Installs (or clears) the entity event sink.  An installed non-empty
@@ -852,7 +865,7 @@ public:
     // --- Durable endpoint publication (StateStore-backed) -------------------
     //
     // These three calls are the composition root's minimal access to the
-    // StateStore `endpoint_publication` table: one durable row per published
+    // StateStore `t_endpoint_publication` table: one durable row per published
     // stableUid -> endpointId (plus its active/retired flag).  They run on the
     // host thread like every other HostRuntime call and are serialized with
     // catalog/StateStore work.  They do NOT change the entity catalog, the
@@ -948,7 +961,9 @@ private:
 
     std::optional<model::EntityRecord> FindLocked(const model::StableUid & uid) const;
     std::optional<model::EntityRecord> FindBySourceLocked(const model::SourceKey & sourceKey) const;
+    std::optional<model::EntityRecord> FindByIdentityLocked(const model::SourceKey & sourceKey) const;
     std::size_t FindPendingIndexBySourceLocked(const model::SourceKey & sourceKey) const;
+    std::size_t FindPendingIndexByIdentityLocked(const model::SourceKey & sourceKey) const;
     std::optional<model::EntityRecord> FindPresentTargetByObjectNoLocked(const std::string & objectNo, model::EntityKind kind,
                                                                          bool & ambiguous) const;
 
@@ -978,6 +993,7 @@ private:
     std::unique_ptr<EntityCatalog> mCatalog;
     std::vector<model::EntityRecord> mPending;
     std::set<model::StableUid> mDirty;
+    std::set<model::StableUid> mDeleted;
     std::deque<std::shared_ptr<const model::EntityRecord>> mOutbox;
     EntityCatalog::EventSink mUserSink;
     std::unique_ptr<RpsClient> mRps;

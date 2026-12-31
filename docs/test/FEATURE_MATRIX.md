@@ -10,8 +10,8 @@ Matter 层替代了 Go 的 HAP 服务。
 |---|---|---|
 | 云 HTTP API | `src/duwi/CloudApi.*` | Login/Token 刷新/10005·10006 重试、设备与群组清单、遥控器 RemoteLearnInfo、设备/群组批量命令 |
 | 设备/群组状态映射 | `src/host/DeviceStateMapper.*`、`src/model/ProfileTraits.h`、`src/model/*` | 38 个设备 type、14 个群组 type、27 个 profile、单位换算、部分状态合并；profile 元数据（名称/DeviceKind/group/必填状态/命令能力）由 `ProfileTraits` 单一来源派生 |
-| SQLite StateStore | `src/host/StateStore.*`、`src/host/HostRuntime.*` | schema v1→v3 迁移+备份、entity/endpoint_publication/binding/setup_pin 持久化、事务/重开/恢复；`duwiSqliteConfig.path/schema` 按 Go 语义拼接并在启动时自动创建目录 |
-| HostRuntime | `src/host/HostRuntime.*` | 云快照对账、pending/tombstone、RPS/LAN/MQTT 状态回填、binding 与 host_control_mode 持久化、网络探测、云/LAN 命令选路、群组逐主机下发 |
+| SQLite StateStore | `src/host/StateStore.*`、`src/host/HostRuntime.*` | schema v1→v4 迁移+备份、t_entity/t_endpoint_publication/t_binding/t_setup_pin 持久化、事务/重开/恢复；`duwiSqliteConfig.path/schema` 按 Go 语义拼接并在启动时自动创建目录 |
+| HostRuntime | `src/host/HostRuntime.*` | 云快照按身份（terminal+route / objectNo）对账、缺失本地记录删除、pending、RPS/LAN/MQTT 状态回填、binding 与 host_control_mode 持久化、网络探测、云/LAN 命令选路、群组逐主机下发 |
 | RPS 通道 | `src/host/RpsClient.*` | LINK/BIND/KEEPALIVE、DeviceValue/DeviceGroupValue 解析与状态机 |
 | MQTT 云通道 | `src/duwi/MqttClient.*`、`src/host/MqttCloudService.*` | 5 个订阅主题、DUWI AES 加解密、自动重连、system/terminal/device 命令处理与回执 |
 | LAN UDP | `src/host/LanUdpService.*` | DUWI AES 加密帧、ACK/重传、设备/群组命令发送 |
@@ -60,11 +60,11 @@ Matter 层替代了 Go 的 HAP 服务。
 
 | 项 | Go 基线行为 | C++ 现状 / 差距 |
 |---|---|---|
-| 数据库结构 | `t_hapdevice`/`t_hapdevicegroup`/`t_binding` | 新 schema（entity/endpoint_publication/binding/setup_pin）+ migration 备份；不再做旧 HomeKit 数据迁移；`RoomNo`、`RemoteInfo`、`CreateTime/UpdateTime` 未落入模型 |
+| 数据库结构 | `t_hapdevice`/`t_hapdevicegroup`/`t_binding` | 新 schema（t_entity/t_endpoint_publication/t_binding/t_setup_pin）+ migration 备份；不再做旧 HomeKit 数据迁移；`RoomNo`、`RemoteInfo`、`CreateTime/UpdateTime` 未落入模型 |
 | ConfigurationVersion | Go 无对应（HAP accessory 重建） | `BridgedDevice` 初始为 1；publication 持久化时固定写 1，结构变化（profile/type）递增与持久化未实现 |
 | NodeLabel | Go 名称来自云端，无写覆盖 | BDBI NodeLabel 可写但仅内存生效：无本地覆盖持久化、无 32 字节 UTF-8 码点安全截断、云端名称变化清覆盖规则未实现 |
 | SourceKey/stableUid | Go 用 HAP accessory/DeviceNo 稳定身份 | 新随机 `stableUid` + `SourceKey` 唯一约束已实现；无旧身份迁移（本项目全新部署不需要） |
-| binding 持久化 | `t_binding` 存 hostSequence/ShortCode/HouseNo/LanSecretKey/HostControlMode 等 | 已实现 schema v2 `binding` 表与 upsert；旧 `PinNo` 不落库（Matter 不需要 HAP PIN） |
+| binding 持久化 | `t_binding` 存 hostSequence/ShortCode/HouseNo/LanSecretKey/HostControlMode 等 | 已实现 schema v4 `t_binding` 表与 upsert；旧 `PinNo` 不落库（Matter 不需要 HAP PIN） |
 | 本地管理 HTTP 鉴权 | 无/仅 HAP PIN 路由 | 仅 loopback + bearer token（需 `DXH_ADMIN_TOKEN` + `systemConfig.httpServiceListenPort`）；无 rate limit/持久审计；token 泄漏等同管理口令 |
 
 ### 2.5 Matter 语义与命令

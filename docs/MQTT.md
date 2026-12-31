@@ -110,19 +110,19 @@ Go 基线未订阅 core handler，本实现也忽略（计 `ignored` + warning�
 
 ## 6. 副作用接线（已实现）
 
-`binding` 表（StateStore schema v3）保存 `hostSequence/shortCode/houseNo/lanSecretKey/hostControlMode/create_time/update_time`：
+`t_binding` 表（StateStore schema v4）保存 `hostSequence/shortCode/houseNo/lanSecretKey/hostControlMode/create_time/update_time`：
 
-- `Initialize()` 按 hostSequence 加载 binding：恢复 `host_control_mode` 与 LAN secret（持久 LAN secret 让 LAN UDP 监听在无需云登录时也可启动）；
-- 每次 `HostLogin()` 成功把 session 的 houseNo/lanSecretKey + `HostConfig.shortCode` + 当前控制模式 upsert 进 binding；
+- `Initialize()` 按 hostSequence 加载 t_binding：恢复 `host_control_mode` 与 LAN secret（持久 LAN secret 让 LAN UDP 监听在无需云登录时也可启动）；
+- 每次 `HostLogin()` 成功把 session 的 houseNo/lanSecretKey + `HostConfig.shortCode` + 当前控制模式 upsert 进 t_binding；
 - `terminal property host_control_mode` 校验 `auto|lan` 后通过 `UpdateBindingHostControlMode()` 持久化；
-- entity 表（v3）新增 `host_sequence`（设备所属主机）与 `sync_host_sequences`（群组同步主机列表，逗号分隔），用于 LAN 命令目标。
+- t_entity 表新增 `host_sequence`（设备所属主机）与 `sync_host_sequences`（群组同步主机列表，逗号分隔），用于 LAN 命令目标。
 
 命令副作用（`HostBridge::PollHostOnce()` 消费 `HostRuntimeMqttResult` 动作标记）：
 
 | 命令 | 实际动作 |
 |---|---|
-| `terminal_unbind` / `terminal_clear`（sequence 匹配） | `HostRuntime::ClearHostEntities(true)`：删除 StateStore 全部 entity / endpoint_publication / binding，清空并推进 `EntityCatalog` revision；`HostBridge` 投递空快照（MatterRuntime 移除全部 endpoint）、重置 `EndpointIdAllocator`、调用 `MatterAdmin::FactoryReset()` 清空 Matter fabrics；控制模式回到 `auto`。失败只日志，不假装成功 |
-| `device_clear`（route=1） | **仅解绑 Matter 控制器**（Apple Home / Google Home 等）：调用 `MatterAdmin::FactoryReset()` 清空 fabric/ACL；**不清理**云同步的 entity/endpoint_publication/binding，已发布的 endpoint 与 endpointId 全部保留，重新配网后控制器立即可见同一批设备。云端解绑主机请用 `terminal_unbind`/`terminal_clear` |
+| `terminal_unbind` / `terminal_clear`（sequence 匹配） | `HostRuntime::ClearHostEntities(true)`：删除 StateStore 全部 t_entity / t_endpoint_publication / t_binding，清空并推进 `EntityCatalog` revision；`HostBridge` 投递空快照（MatterRuntime 移除全部 endpoint）、重置 `EndpointIdAllocator`、调用 `MatterAdmin::FactoryReset()` 清空 Matter fabrics，并在 fabric 数归零后自动重新打开 basic 配网窗口；控制模式回到 `auto`。失败只日志，不假装成功 |
+| `device_clear`（route=1） | **仅解绑 Matter 控制器**（Apple Home / Google Home 等）：调用 `MatterAdmin::FactoryReset()` 清空 fabric/ACL，并在 fabric 数归零后自动重新打开 basic 配网窗口；**不清理**云同步的 t_entity/t_endpoint_publication/t_binding，已发布的 endpoint 与 endpointId 全部保留，重新配网后控制器立即可见同一批设备。云端解绑主机请用 `terminal_unbind`/`terminal_clear` |
 | `terminal_reboot`（sequence 匹配） | `platform::RequestSystemReboot()`：Linux 执行 `sync()` + `reboot(RB_AUTOBOOT)`（需 CAP_SYS_BOOT）；非 Linux 返回失败并日志 |
 | `ota_upgrade`（sequence[0] 匹配） | `HostBridge` 启动后台线程执行 `platform::DownloadAndInstallOtaPackage()`：HTTP(S) 下载 → ZIP 解包（stored/deflate，按 basename 匹配 `dxh-matter-bridge`，可选 `manifest.txt`，版本必须与命令一致）或裸镜像回退 → 生成/解析 manifest（默认 hash-only 信任策略）→ `OtaInstaller::Stage/Activate`；进度通过 `terminal.host` `event.ota_process` 在 TerminalEvent 通道上报（10/50/80/100，失败 -1）；成功后延迟 2 s 请求 Matter event loop 退出，由 systemd 从 `<DXH_OTA_ROOT>/current` 重启（需配置 `DXH_OTA_ROOT`，未配置则失败上报 -1） |
 | `account_bind` → `report_host_info` | 上报 `mac`、`version`（`$DXH_VERSION` → 编译宏 `DXH_HOST_VERSION` → `"dev"`）、`network_mode=wired`、`use_storage_percent`、`lan_ip`、`host_control_mode` |

@@ -959,7 +959,8 @@ LocalAdminFactoryResetOutcome HostBridge::AdminFactoryReset()
         if (outcome.detail.empty())
         {
             outcome.detail = "All Matter fabrics were deleted (SDK fabric delegates clear ACL/group/session state) and "
-                             "Server::ScheduleFactoryReset() ran; ConfigurationMgr().InitiateFactoryReset() is "
+                             "Server::ScheduleFactoryReset() ran; a basic commissioning window was reopened so the device "
+                             "can be commissioned again without restarting; ConfigurationMgr().InitiateFactoryReset() is "
                              "platform-specific (no-op on Darwin). Host entity state, endpoint publication registry, "
                              "endpoint-id history and cloud binding are NOT cleared";
         }
@@ -1183,8 +1184,12 @@ void HostBridge::PollHostOnce()
                 }
                 else
                 {
-                    DXH_LOG_INFO("MQTT terminal_unbind/terminal_clear: Matter fabrics cleared (remaining=%u)",
-                                    static_cast<unsigned>(reset.fabricCount));
+                    DXH_LOG_INFO("MQTT terminal_unbind/terminal_clear: Matter fabrics cleared (remaining=%u, windowOpen=%d)",
+                                    static_cast<unsigned>(reset.fabricCount), reset.status.open ? 1 : 0);
+                    if (!reset.detail.empty())
+                    {
+                        DXH_LOG_WARN("MQTT terminal_unbind/terminal_clear: %s", reset.detail.c_str());
+                    }
                 }
             }
         }
@@ -1205,8 +1210,12 @@ void HostBridge::PollHostOnce()
             }
             else
             {
-                DXH_LOG_INFO("MQTT device_clear: Matter fabrics cleared (remaining=%u)",
-                                static_cast<unsigned>(reset.fabricCount));
+                DXH_LOG_INFO("MQTT device_clear: Matter fabrics cleared (remaining=%u, windowOpen=%d)",
+                                static_cast<unsigned>(reset.fabricCount), reset.status.open ? 1 : 0);
+                if (!reset.detail.empty())
+                {
+                    DXH_LOG_WARN("MQTT device_clear: %s", reset.detail.c_str());
+                }
             }
         }
         if (mqtt.rebootRequested)

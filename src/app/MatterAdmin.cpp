@@ -12,6 +12,7 @@
 #include <app/server/Server.h>
 #include <credentials/FabricTable.h>
 #include <lib/core/CHIPError.h>
+#include <platform/CHIPDeviceConfig.h>
 #include <platform/PlatformManager.h>
 #include <setup_payload/ManualSetupPayloadGenerator.h>
 #include <setup_payload/QRCodeSetupPayloadGenerator.h>
@@ -398,7 +399,8 @@ void MatterAdmin::OnFactoryResetVerify(intptr_t context)
 
     MatterAdminResult result;
     result.factoryResetScheduled = true;
-    const chip::FabricTable & fabrics = chip::Server::GetInstance().GetFabricTable();
+    chip::Server & server         = chip::Server::GetInstance();
+    const chip::FabricTable & fabrics = server.GetFabricTable();
     result.fabricCount                = fabrics.FabricCount();
     result.fabricTableCleared         = result.fabricCount == 0;
     if (!result.fabricTableCleared)
@@ -406,7 +408,28 @@ void MatterAdmin::OnFactoryResetVerify(intptr_t context)
         result.error  = MatterAdminError::kSdkError;
         result.detail = "factory reset was scheduled but the fabric table still has " + std::to_string(result.fabricCount) +
             " fabric(s)";
+        CompleteWork(work, std::move(result));
+        return;
     }
+
+    // Removing every fabric returns the device to the uncommissioned state,
+    // but CommissioningWindowManager does not open a commissioning window by
+    // itself.  Reopen the standard basic window so a controller can scan the
+    // setup QR/manual code again without restarting the process.  This covers
+    // cloud device_clear / terminal_unbind / terminal_clear and the local
+    // admin factory-reset endpoint.
+    chip::CommissioningWindowManager & manager = server.GetCommissioningWindowManager();
+    if (!manager.IsCommissioningWindowOpen())
+    {
+        const CHIP_ERROR openError =
+            manager.OpenBasicCommissioningWindow(chip::System::Clock::Seconds32(CHIP_DEVICE_CONFIG_DISCOVERY_TIMEOUT_SECS));
+        if (openError != CHIP_NO_ERROR)
+        {
+            result.detail = "factory reset cleared the fabric table but the commissioning window could not be reopened: " +
+                std::string(openError.AsString());
+        }
+    }
+    result.status = ReadCommissioningStatus(manager);
     CompleteWork(work, std::move(result));
 }
 
@@ -505,6 +528,21 @@ MatterAdminResult MatterAdmin::RunOnMatterThread(const Work & work)
         result.removed              = true;
         result.removedFabricIndex   = work.fabricIndex;
         result.remainingFabricCount = fabrics.FabricCount();
+        if (result.remainingFabricCount == 0)
+        {
+            chip::CommissioningWindowManager & manager = server.GetCommissioningWindowManager();
+            if (!manager.IsCommissioningWindowOpen())
+            {
+                const CHIP_ERROR openError = manager.OpenBasicCommissioningWindow(
+                    chip::System::Clock::Seconds32(CHIP_DEVICE_CONFIG_DISCOVERY_TIMEOUT_SECS));
+                if (openError != CHIP_NO_ERROR)
+                {
+                    result.detail = "last fabric removed but the commissioning window could not be reopened: " +
+                        std::string(openError.AsString());
+                }
+            }
+            result.status = ReadCommissioningStatus(manager);
+        }
         return result;
     }
 

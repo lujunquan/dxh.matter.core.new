@@ -120,7 +120,8 @@ StateStoreStatus MakeStoreError(StateStoreErrorCode code, const char * detail)
 
 bool SourceListContains(const std::vector<model::SourceKey> & sources, const model::SourceKey & key)
 {
-    return std::any_of(sources.begin(), sources.end(), [&key](const model::SourceKey & item) { return item == key; });
+    return std::any_of(sources.begin(), sources.end(),
+                       [&key](const model::SourceKey & item) { return model::SameEntityIdentity(item, key); });
 }
 
 std::string DescribeSourceKey(const model::SourceKey & key)
@@ -623,6 +624,7 @@ HostRuntimeStatus HostRuntime::Initialize()
     mCatalog.reset();
     mPending.clear();
     mDirty.clear();
+    mDeleted.clear();
     mOutbox.clear();
     mHasCloudSession    = false;
     mInProgress         = false;
@@ -728,6 +730,7 @@ HostRuntimeStatus HostRuntime::Initialize()
     // Restore is the initial snapshot, not an event stream.
     mOutbox.clear();
     mDirty.clear();
+    mDeleted.clear();
     mPending         = std::move(pending);
     mCatalog         = std::move(catalog);
     mStore           = std::move(store);
@@ -782,6 +785,7 @@ HostRuntimeStatus HostRuntime::Stop()
     mCatalog.reset();
     mPending.clear();
     mDirty.clear();
+    mDeleted.clear();
     mOutbox.clear();
     mHasCloudSession = false;
     mInProgress      = false;
@@ -838,7 +842,7 @@ HostRuntimeStatus HostRuntime::FlushPendingWrites()
 
 HostRuntimeStatus HostRuntime::FlushPendingWritesLocked()
 {
-    if (!mDirty.empty())
+    if (!mDirty.empty() || !mDeleted.empty())
     {
         HostRuntimeStatus status = PersistDirtyLocked();
         if (!status.ok())
@@ -915,7 +919,7 @@ void HostRuntime::EnsureRpsStartedLocked()
 
 HostRuntimeStatus HostRuntime::CommitPendingChangesLocked()
 {
-    if (!mDirty.empty())
+    if (!mDirty.empty() || !mDeleted.empty())
     {
         const HostRuntimeStatus persisted = PersistDirtyLocked();
         if (!persisted.ok())
@@ -2231,6 +2235,7 @@ HostRuntimeStatus HostRuntime::ClearHostEntitiesLocked(bool clearBinding)
     mCatalog->ClearAll();
     mPending.clear();
     mDirty.clear();
+    mDeleted.clear();
     mOutbox.clear();
     if (clearBinding)
     {
@@ -2935,7 +2940,7 @@ void HostRuntime::StopCommandWorkerLocked()
 
 HostRuntimeStatus HostRuntime::PersistDirtyLocked()
 {
-    if (mDirty.empty())
+    if (mDirty.empty() && mDeleted.empty())
     {
         return {};
     }
@@ -2944,24 +2949,40 @@ HostRuntimeStatus HostRuntime::PersistDirtyLocked()
         return MakeError(HostRuntimeErrorCode::kNotInitialized, "StateStore is not open");
     }
 
-    std::vector<model::EntityRecord> records;
-    records.reserve(mDirty.size());
-    for (const model::StableUid & uid : mDirty)
+    if (!mDirty.empty())
     {
-        const std::optional<model::EntityRecord> record = FindLocked(uid);
-        if (!record.has_value())
+        std::vector<model::EntityRecord> records;
+        records.reserve(mDirty.size());
+        for (const model::StableUid & uid : mDirty)
         {
-            return MakeError(HostRuntimeErrorCode::kInternalError, "dirty entity " + model::ToUniqueId(uid) + " is not known");
+            const std::optional<model::EntityRecord> record = FindLocked(uid);
+            if (!record.has_value())
+            {
+                return MakeError(HostRuntimeErrorCode::kInternalError,
+                                 "dirty entity " + model::ToUniqueId(uid) + " is not known");
+            }
+            records.push_back(*record);
         }
-        records.push_back(*record);
-    }
 
-    const StateStoreStatus storeStatus = mStore->SaveEntities(records);
-    if (!storeStatus.ok())
+        const StateStoreStatus storeStatus = mStore->SaveEntities(records);
+        if (!storeStatus.ok())
+        {
+            return MakeError(HostRuntimeErrorCode::kPersistenceFailed,
+                             DescribeStoreStatus("StateStore::SaveEntities", storeStatus));
+        }
+    }
+    if (!mDeleted.empty())
     {
-        return MakeError(HostRuntimeErrorCode::kPersistenceFailed, DescribeStoreStatus("StateStore::SaveEntities", storeStatus));
+        const std::vector<model::StableUid> deleted(mDeleted.begin(), mDeleted.end());
+        const StateStoreStatus storeStatus = mStore->DeleteEntities(deleted);
+        if (!storeStatus.ok())
+        {
+            return MakeError(HostRuntimeErrorCode::kPersistenceFailed,
+                             DescribeStoreStatus("StateStore::DeleteEntities", storeStatus));
+        }
     }
     mDirty.clear();
+    mDeleted.clear();
     return {};
 }
 
@@ -3036,7 +3057,7 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
     // Persist anything left dirty by an earlier failed write before the next
     // cloud round trip; never overwrite newer cloud data on top of a failed
     // batch.
-    if (!mDirty.empty())
+    if (!mDirty.empty() || !mDeleted.empty())
     {
         const HostRuntimeStatus persisted = PersistDirtyLocked();
         if (!persisted.ok())
@@ -3208,8 +3229,9 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
         seenSources.push_back(entity.sourceKey);
     }
 
-    // Check profile stability for existing identities and allocate all new
-    // stableUids before applying anything.
+    // Match existing identities (controller serial + route for LAN devices,
+    // objectNo for virtual devices/groups) and allocate all new stableUids
+    // before applying anything.
     std::vector<bool> isNew(mapped.size(), false);
     std::vector<model::StableUid> newUids(mapped.size());
     std::set<model::StableUid> reservedUids;
@@ -3224,27 +3246,9 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
     for (size_t index = 0; index < mapped.size(); ++index)
     {
         const MappedEntity & entity                       = mapped[index];
-        const std::optional<model::EntityRecord> existing = FindBySourceLocked(entity.sourceKey);
+        const std::optional<model::EntityRecord> existing = FindByIdentityLocked(entity.sourceKey);
         if (existing.has_value())
         {
-            if (existing->profile != entity.profile)
-            {
-                result.status = MakeError(HostRuntimeErrorCode::kProfileChanged,
-                                          "profile change for " + DescribeSourceKey(entity.sourceKey) + ": " +
-                                              model::ProfileName(existing->profile) + " -> " + model::ProfileName(entity.profile));
-                MarkAllStaleLocked(result);
-                return result;
-            }
-            // Routing metadata (owning host / group host list) may change
-            // without a profile change; persist it when it differs.
-            if (existing->hostSequence != entity.hostSequence || existing->syncHostSequences != entity.syncHostSequences)
-            {
-                if (mCatalog->SetRoutingMeta(existing->stableUid, entity.hostSequence, entity.syncHostSequences) ==
-                    UpdateResult::kChanged)
-                {
-                    mDirty.insert(existing->stableUid);
-                }
-            }
             continue;
         }
 
@@ -3291,6 +3295,8 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
     };
 
     HostRuntimeSyncStats & stats = result.stats;
+    std::set<model::StableUid> keepCatalogUids;
+    std::set<model::StableUid> keepPendingUids;
     for (size_t index = 0; index < mapped.size(); ++index)
     {
         const MappedEntity & entity = mapped[index];
@@ -3310,6 +3316,7 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
                     return result;
                 }
                 mDirty.insert(record.stableUid);
+                keepCatalogUids.insert(record.stableUid);
                 ++stats.created;
             }
             else
@@ -3318,17 +3325,40 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
                 // is not exposed until its state becomes publishable.
                 mPending.push_back(std::move(record));
                 mDirty.insert(mPending.back().stableUid);
+                keepPendingUids.insert(mPending.back().stableUid);
                 ++stats.pendingCreated;
             }
             continue;
         }
 
-        const std::optional<model::EntityRecord> catalogRecord = mCatalog->FindBySource(entity.sourceKey);
+        const std::optional<model::EntityRecord> catalogRecord = mCatalog->FindByIdentity(entity.sourceKey);
         if (catalogRecord.has_value())
         {
             const model::StableUid uid = catalogRecord->stableUid;
-            bool changed               = false;
+            keepCatalogUids.insert(uid);
+            const bool sameProfile = catalogRecord->profile == entity.profile;
+            bool changed           = false;
+            auto markChanged       = [&]() {
+                changed = true;
+                mDirty.insert(uid);
+            };
 
+            // Basic information (name / identity metadata / routing) always
+            // follows the cloud snapshot.  Profile and state are only updated
+            // when the profile still matches; a changed device type does not
+            // silently replace the existing entity.
+            if (!(catalogRecord->sourceKey == entity.sourceKey))
+            {
+                const UpdateResult update = mCatalog->SetSourceKey(uid, entity.sourceKey);
+                if (update == UpdateResult::kUnknown)
+                {
+                    return catalogFailure("SetSourceKey", uid);
+                }
+                if (update == UpdateResult::kChanged)
+                {
+                    markChanged();
+                }
+            }
             if (!entity.name.empty() && catalogRecord->name != entity.name)
             {
                 const UpdateResult update = mCatalog->SetName(uid, entity.name);
@@ -3338,8 +3368,7 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
                 }
                 if (update == UpdateResult::kChanged)
                 {
-                    changed = true;
-                    mDirty.insert(uid);
+                    markChanged();
                 }
             }
             if (entity.online != model::OnlineState::kUnknown && catalogRecord->online != entity.online)
@@ -3351,19 +3380,55 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
                 }
                 if (update == UpdateResult::kChanged)
                 {
-                    changed = true;
-                    mDirty.insert(uid);
+                    markChanged();
                 }
             }
-            const UpdateResult stateUpdate = mCatalog->ApplyState(uid, entity.state);
-            if (stateUpdate == UpdateResult::kUnknown)
+            if (sameProfile)
             {
-                return catalogFailure("ApplyState", uid);
+                std::string sourceTypeNo    = entity.sourceTypeNo.empty() ? catalogRecord->sourceTypeNo : entity.sourceTypeNo;
+                std::string sourceSubTypeNo = entity.sourceSubTypeNo.empty() ? catalogRecord->sourceSubTypeNo : entity.sourceSubTypeNo;
+                std::string model           = entity.model.empty() ? catalogRecord->model : entity.model;
+                std::string firmware        = entity.firmware.empty() ? catalogRecord->firmware : entity.firmware;
+                const UpdateResult metaUpdate =
+                    mCatalog->SetSourceMeta(uid, std::move(sourceTypeNo), std::move(sourceSubTypeNo), std::move(model),
+                                            std::move(firmware));
+                if (metaUpdate == UpdateResult::kUnknown)
+                {
+                    return catalogFailure("SetSourceMeta", uid);
+                }
+                if (metaUpdate == UpdateResult::kChanged)
+                {
+                    markChanged();
+                }
+                const UpdateResult stateUpdate = mCatalog->ApplyState(uid, entity.state);
+                if (stateUpdate == UpdateResult::kUnknown)
+                {
+                    return catalogFailure("ApplyState", uid);
+                }
+                if (stateUpdate == UpdateResult::kChanged)
+                {
+                    markChanged();
+                }
             }
-            if (stateUpdate == UpdateResult::kChanged)
+            else
             {
-                changed = true;
-                mDirty.insert(uid);
+                result.warnings.push_back("profile change ignored for " + DescribeSourceKey(entity.sourceKey) + ": keeping " +
+                                          model::ProfileName(catalogRecord->profile) + " (cloud reports " +
+                                          model::ProfileName(entity.profile) + ")");
+            }
+            if (catalogRecord->hostSequence != entity.hostSequence ||
+                catalogRecord->syncHostSequences != entity.syncHostSequences)
+            {
+                const UpdateResult update =
+                    mCatalog->SetRoutingMeta(uid, entity.hostSequence, entity.syncHostSequences);
+                if (update == UpdateResult::kUnknown)
+                {
+                    return catalogFailure("SetRoutingMeta", uid);
+                }
+                if (update == UpdateResult::kChanged)
+                {
+                    markChanged();
+                }
             }
             if (catalogRecord->availability != model::Availability::kFresh)
             {
@@ -3374,8 +3439,7 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
                 }
                 if (update == UpdateResult::kChanged)
                 {
-                    changed = true;
-                    mDirty.insert(uid);
+                    markChanged();
                 }
             }
             if (!catalogRecord->present)
@@ -3387,8 +3451,7 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
                 }
                 if (update == UpdateResult::kChanged)
                 {
-                    changed = true;
-                    mDirty.insert(uid);
+                    markChanged();
                     ++stats.restored;
                 }
             }
@@ -3404,7 +3467,7 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
             continue;
         }
 
-        const size_t pendingIndex = FindPendingIndexBySourceLocked(entity.sourceKey);
+        const size_t pendingIndex = FindPendingIndexByIdentityLocked(entity.sourceKey);
         if (pendingIndex >= mPending.size())
         {
             result.status = MakeError(HostRuntimeErrorCode::kInternalError,
@@ -3414,7 +3477,14 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
         }
         model::EntityRecord & pending = mPending[pendingIndex];
         const model::StableUid uid    = pending.stableUid;
-        bool pendingChanged           = false;
+        keepPendingUids.insert(uid);
+        const bool sameProfile = pending.profile == entity.profile;
+        bool pendingChanged    = false;
+        if (!(pending.sourceKey == entity.sourceKey))
+        {
+            pending.sourceKey = entity.sourceKey;
+            pendingChanged    = true;
+        }
         if (!entity.name.empty() && pending.name != entity.name)
         {
             pending.name   = entity.name;
@@ -3425,9 +3495,34 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
             pending.online = entity.online;
             pendingChanged = true;
         }
-        if (model::MergeState(pending.state, entity.state))
+        if (sameProfile)
         {
-            pendingChanged = true;
+            if (model::MergeState(pending.state, entity.state))
+            {
+                pendingChanged = true;
+            }
+            if (!entity.sourceTypeNo.empty() && pending.sourceTypeNo != entity.sourceTypeNo)
+            {
+                pending.sourceTypeNo = entity.sourceTypeNo;
+                pendingChanged       = true;
+            }
+            if (!entity.sourceSubTypeNo.empty() && pending.sourceSubTypeNo != entity.sourceSubTypeNo)
+            {
+                pending.sourceSubTypeNo = entity.sourceSubTypeNo;
+                pendingChanged          = true;
+            }
+        }
+        else
+        {
+            result.warnings.push_back("profile change ignored for pending " + DescribeSourceKey(entity.sourceKey) + ": keeping " +
+                                      model::ProfileName(pending.profile) + " (cloud reports " +
+                                      model::ProfileName(entity.profile) + ")");
+        }
+        if (pending.hostSequence != entity.hostSequence || pending.syncHostSequences != entity.syncHostSequences)
+        {
+            pending.hostSequence      = entity.hostSequence;
+            pending.syncHostSequences = entity.syncHostSequences;
+            pendingChanged            = true;
         }
         if (pending.availability != model::Availability::kFresh)
         {
@@ -3443,7 +3538,7 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
         pending.hostEpoch = mCatalog->HostEpoch();
         pending.revision  = 0;
 
-        if (model::IsStatePublishable(pending.profile, pending.state))
+        if (sameProfile && model::IsStatePublishable(pending.profile, pending.state))
         {
             model::EntityRecord publication = pending;
             publication.present             = true;
@@ -3456,7 +3551,9 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
                 MarkAllStaleLocked(result);
                 return result;
             }
+            keepCatalogUids.insert(uid);
             mPending.erase(mPending.begin() + static_cast<std::ptrdiff_t>(pendingIndex));
+            keepPendingUids.erase(uid);
             mDirty.insert(uid);
             ++stats.publishedPending;
         }
@@ -3466,55 +3563,50 @@ HostRuntimeSyncResult HostRuntime::SynchronizeOnceLocked()
         }
     }
 
-    // Everything not in the successful source list is a tombstone, never a
-    // deletion of identity.
+    // The synced list is authoritative: local catalog and pending rows that
+    // are not part of this snapshot (including legacy present=false rows and
+    // duplicates of a matched identity) are deleted from the local store.
     if (mCatalog)
     {
         const CatalogSnapshot afterApply = mCatalog->Snapshot();
         for (const model::EntityRecord & record : afterApply.records)
         {
-            if (!record.present || SourceListContains(seenSources, record.sourceKey))
+            if (keepCatalogUids.find(record.stableUid) != keepCatalogUids.end())
             {
                 continue;
             }
-            if (record.availability != model::Availability::kStale &&
-                mCatalog->SetAvailability(record.stableUid, model::Availability::kStale) == UpdateResult::kChanged)
+            if (!mCatalog->Remove(record.stableUid))
             {
-                mDirty.insert(record.stableUid);
+                continue;
             }
-            const UpdateResult update = mCatalog->SetPresent(record.stableUid, false);
-            if (update == UpdateResult::kUnknown)
-            {
-                return catalogFailure("SetPresent", record.stableUid);
-            }
-            if (update == UpdateResult::kChanged)
-            {
-                mDirty.insert(record.stableUid);
-                ++stats.tombstoned;
-            }
+            mDirty.erase(record.stableUid);
+            mDeleted.insert(record.stableUid);
+            ++stats.deleted;
         }
     }
-    for (model::EntityRecord & record : mPending)
+    for (size_t index = 0; index < mPending.size();)
     {
-        if (!record.present || SourceListContains(seenSources, record.sourceKey))
+        const model::StableUid uid = mPending[index].stableUid;
+        if (keepPendingUids.find(uid) != keepPendingUids.end())
         {
+            ++index;
             continue;
         }
-        record.availability = model::Availability::kStale;
-        record.present      = false;
-        mDirty.insert(record.stableUid);
-        ++stats.tombstoned;
+        mDirty.erase(uid);
+        mDeleted.insert(uid);
+        mPending.erase(mPending.begin() + static_cast<std::ptrdiff_t>(index));
+        ++stats.deleted;
     }
     stats.pendingTotal = mPending.size();
 
     result.snapshotRevision = mCatalog->SnapshotRevision();
-    if (!mDirty.empty())
+    if (!mDirty.empty() || !mDeleted.empty())
     {
         const HostRuntimeStatus persisted = PersistDirtyLocked();
         if (!persisted.ok())
         {
             result.status = persisted;
-            return result; // dirty retained, events not delivered until it succeeds
+            return result; // dirty/deleted retained, events not delivered until it succeeds
         }
     }
     DispatchEvents();
@@ -3573,7 +3665,7 @@ std::optional<model::EntityRecord> HostRuntime::FindBySourceLocked(const model::
 {
     if (mCatalog)
     {
-        const std::optional<model::EntityRecord> found = mCatalog->FindBySource(sourceKey);
+        const std::optional<model::EntityRecord> found = mCatalog->FindByIdentity(sourceKey);
         if (found.has_value())
         {
             return found;
@@ -3581,7 +3673,7 @@ std::optional<model::EntityRecord> HostRuntime::FindBySourceLocked(const model::
     }
     for (const model::EntityRecord & record : mPending)
     {
-        if (record.sourceKey == sourceKey)
+        if (model::SameEntityIdentity(record.sourceKey, sourceKey))
         {
             return record;
         }
@@ -3589,11 +3681,21 @@ std::optional<model::EntityRecord> HostRuntime::FindBySourceLocked(const model::
     return std::nullopt;
 }
 
+std::optional<model::EntityRecord> HostRuntime::FindByIdentityLocked(const model::SourceKey & sourceKey) const
+{
+    return FindBySourceLocked(sourceKey);
+}
+
 std::size_t HostRuntime::FindPendingIndexBySourceLocked(const model::SourceKey & sourceKey) const
+{
+    return FindPendingIndexByIdentityLocked(sourceKey);
+}
+
+std::size_t HostRuntime::FindPendingIndexByIdentityLocked(const model::SourceKey & sourceKey) const
 {
     for (std::size_t index = 0; index < mPending.size(); ++index)
     {
-        if (mPending[index].sourceKey == sourceKey)
+        if (model::SameEntityIdentity(mPending[index].sourceKey, sourceKey))
         {
             return index;
         }

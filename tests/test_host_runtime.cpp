@@ -13,13 +13,14 @@
  *   - repeated SynchronizeOnce with unchanged input does not change a record,
  *     its revision or the snapshot revision (and HostLogin is called once);
  *   - name / online / state updates, partial state merge (missing fields do
- *     not clear existing values), disappearance -> present=false and
- *     reappearance under the same stableUid for devices and groups;
- *   - transport / protocol / API / mapping / profile-change failures keep the
- *     last valid record, persist availability=kStale and return an error;
+ *     not clear existing values), disappearance -> deleted from catalog/DB
+ *     and reappearance as a new entity for devices and groups;
+ *   - transport / protocol / API / mapping failures keep the last valid
+ *     record, persist availability=kStale and return an error; a profile
+ *     change for an existing identity keeps the old profile/state;
  *   - stableUid allocation and persistence across restarts with a new
  *     hostEpoch; loaded records are stale until a fresh sync;
- *   - isUse != 1 filtering (including tombstoning an existing record);
+ *   - isUse != 1 filtering (including deleting an existing record);
  *   - pending entities with non-publishable state: stableUid reserved and
  *     persisted, not in Snapshot()/events, published later under the same
  *     stableUid;
@@ -305,7 +306,7 @@ void TestFirstSnapshotSyncAndRestart()
     CHECK(afterRestart.ok());
     CHECK_EQ_INT(afterRestart.stats.created, 0);
     CHECK_EQ_INT(afterRestart.stats.updated, 3);
-    CHECK_EQ_INT(afterRestart.stats.tombstoned, 0);
+    CHECK_EQ_INT(afterRestart.stats.deleted, 0);
     CHECK_EQ_INT(env.cloud.loginCalls, loginCallsBeforeRestart + 1);
     CHECK_EQ_INT(syncEvents, 3); // availability stale -> fresh, one event per record
     CHECK(restarted->FindBySource(DeviceSource(lamp)) && restarted->FindBySource(DeviceSource(lamp))->stableUid == lampUid);
@@ -317,7 +318,7 @@ void TestFirstSnapshotSyncAndRestart()
     CHECK_EQ_INT(restarted->Snapshot().records.size(), 3);
 }
 
-void TestUpdatesMergeTombstonesAndResurrection()
+void TestUpdatesMergeDeleteAndRecreate()
 {
     TestEnv env;
     DeviceSpec lamp;
@@ -390,30 +391,24 @@ void TestUpdatesMergeTombstonesAndResurrection()
     CHECK(runtime->SynchronizeOnce().ok());
     CHECK(runtime->FindBySource(DeviceSource(dimmer)) && runtime->FindBySource(DeviceSource(dimmer))->name == " ");
 
-    // Device disappears -> tombstone, stableUid retained.
+    // Device disappears -> deleted from catalog (and persisted DB row removed).
     env.cloud.devices.body                  = DevicesBody({ dimmer });
     const HostRuntimeSyncResult disappeared = runtime->SynchronizeOnce();
     CHECK(disappeared.ok());
-    CHECK_EQ_INT(disappeared.stats.tombstoned, 1);
-    const std::optional<EntityRecord> goneLamp = runtime->FindBySource(DeviceSource(lamp));
-    CHECK(goneLamp.has_value());
-    CHECK(goneLamp && !goneLamp->present);
-    CHECK(goneLamp && goneLamp->stableUid == lampUid);
-    CHECK(goneLamp && goneLamp->availability == Availability::kStale);
-    CHECK(goneLamp && goneLamp->state.onOff == std::optional<bool>(false));
-    CHECK(goneLamp && goneLamp->name == "Lamp Renamed");
-    CHECK_EQ_INT(runtime->Snapshot().records.size(), 3); // tombstones stay in the snapshot
-    CHECK(runtime->Find(lampUid).has_value());
+    CHECK_EQ_INT(disappeared.stats.deleted, 1);
+    CHECK(!runtime->FindBySource(DeviceSource(lamp)).has_value());
+    CHECK(!runtime->Find(lampUid).has_value());
+    CHECK_EQ_INT(runtime->Snapshot().records.size(), 2); // only dimmer + group remain
 
-    // Group disappears -> tombstone too.
+    // Group disappears -> deleted too.
     env.cloud.groups.body                 = GroupsBody({});
     const HostRuntimeSyncResult groupGone = runtime->SynchronizeOnce();
     CHECK(groupGone.ok());
-    CHECK_EQ_INT(groupGone.stats.tombstoned, 1);
-    CHECK(runtime->FindBySource(GroupSource(group)) && !runtime->FindBySource(GroupSource(group))->present);
-    CHECK(runtime->FindBySource(GroupSource(group)) && runtime->FindBySource(GroupSource(group))->stableUid == groupUid);
+    CHECK_EQ_INT(groupGone.stats.deleted, 1);
+    CHECK(!runtime->FindBySource(GroupSource(group)).has_value());
+    CHECK(!runtime->Find(groupUid).has_value());
 
-    // Both reappear -> same stableUid, present again, fresh again.
+    // Both reappear after deletion -> recreated as new entities (new stableUid).
     lamp.deviceName                        = "Lamp Renamed";
     lamp.value                             = "{\"switch\":\"on\"}";
     lamp.isOnline                          = true;
@@ -421,22 +416,22 @@ void TestUpdatesMergeTombstonesAndResurrection()
     env.cloud.groups.body                  = GroupsBody({ group });
     const HostRuntimeSyncResult reappeared = runtime->SynchronizeOnce();
     CHECK(reappeared.ok());
-    CHECK_EQ_INT(reappeared.stats.restored, 2);
-    CHECK_EQ_INT(reappeared.stats.created, 0);
+    CHECK_EQ_INT(reappeared.stats.deleted, 0);
+    CHECK_EQ_INT(reappeared.stats.created, 2);
     const std::optional<EntityRecord> backLamp = runtime->FindBySource(DeviceSource(lamp));
     CHECK(backLamp.has_value());
-    CHECK(backLamp && backLamp->stableUid == lampUid);
+    CHECK(backLamp && backLamp->stableUid != lampUid);
     CHECK(backLamp && backLamp->present);
     CHECK(backLamp && backLamp->availability == Availability::kFresh);
     CHECK(backLamp && backLamp->state.onOff == std::optional<bool>(true));
     CHECK(backLamp && backLamp->name == "Lamp Renamed");
     const std::optional<EntityRecord> backGroup = runtime->FindBySource(GroupSource(group));
     CHECK(backGroup.has_value());
-    CHECK(backGroup && backGroup->stableUid == groupUid);
+    CHECK(backGroup && backGroup->stableUid != groupUid);
     CHECK(backGroup && backGroup->present);
     CHECK(backGroup && backGroup->availability == Availability::kFresh);
 
-    // An unchanged sync after the resurrection must not bump anything.
+    // An unchanged sync after the recreation must not bump anything.
     const uint64_t revAfterReappear       = runtime->Snapshot().revision;
     const int eventsAfterReappear         = events;
     const HostRuntimeSyncResult unchanged = runtime->SynchronizeOnce();
@@ -447,7 +442,7 @@ void TestUpdatesMergeTombstonesAndResurrection()
     CHECK_EQ_INT(events, eventsAfterReappear);
 }
 
-void TestTombstonePersistsAcrossRestart()
+void TestDeletionPersistsAcrossRestart()
 {
     TestEnv env;
     DeviceSpec lamp;
@@ -464,29 +459,92 @@ void TestTombstonePersistsAcrossRestart()
     env.cloud.devices.body           = DevicesBody({});
     const HostRuntimeSyncResult gone = runtime->SynchronizeOnce();
     CHECK(gone.ok());
-    CHECK_EQ_INT(gone.stats.tombstoned, 1);
-    CHECK(runtime->FindBySource(DeviceSource(lamp)) && !runtime->FindBySource(DeviceSource(lamp))->present);
+    CHECK_EQ_INT(gone.stats.deleted, 1);
+    CHECK(!runtime->FindBySource(DeviceSource(lamp)).has_value());
+    CHECK_EQ_INT(runtime->Snapshot().records.size(), 0);
     CHECK(runtime->Stop().ok());
     runtime.reset();
 
     std::unique_ptr<HostRuntime> restarted = env.MakeRuntime();
     CHECK(restarted->Initialize().ok());
-    const std::optional<EntityRecord> restored = restarted->FindBySource(DeviceSource(lamp));
-    CHECK(restored.has_value());
-    CHECK(restored && restored->stableUid == uid);
-    CHECK(restored && !restored->present);
-    CHECK(restored && restored->availability == Availability::kStale);
-    CHECK(restarted->Snapshot().records.size() == 1);
-    CHECK(restarted->Snapshot().records[0].stableUid == uid);
-    CHECK(!restarted->Snapshot().records[0].present);
+    CHECK(!restarted->FindBySource(DeviceSource(lamp)).has_value());
+    CHECK_EQ_INT(restarted->Snapshot().records.size(), 0);
 
-    // Reappearing after a restart still uses the original stableUid.
+    // Reappearing after a restart is a new entity (the old stableUid was deleted).
     env.cloud.devices.body                    = DevicesBody({ lamp });
     const HostRuntimeSyncResult restoredAgain = restarted->SynchronizeOnce();
     CHECK(restoredAgain.ok());
-    CHECK_EQ_INT(restoredAgain.stats.restored, 1);
-    CHECK(restarted->FindBySource(DeviceSource(lamp)) && restarted->FindBySource(DeviceSource(lamp))->stableUid == uid);
-    CHECK(restarted->FindBySource(DeviceSource(lamp)) && restarted->FindBySource(DeviceSource(lamp))->present);
+    CHECK_EQ_INT(restoredAgain.stats.created, 1);
+    CHECK(restoredAgain.stats.restored == 0);
+    const std::optional<EntityRecord> recreated = restarted->FindBySource(DeviceSource(lamp));
+    CHECK(recreated.has_value());
+    CHECK(recreated && recreated->stableUid != uid);
+    CHECK(recreated && recreated->present);
+}
+
+void TestSyncIdentityByTerminalAndRoute()
+{
+    TestEnv env;
+    DeviceSpec lamp;
+    lamp.deviceNo         = "TERM-X-1";
+    lamp.deviceName       = "Lamp A";
+    lamp.terminalSequence = "TERM-X";
+    lamp.routeNum         = 1;
+    env.cloud.devices.body = DevicesBody({ lamp });
+
+    std::unique_ptr<HostRuntime> runtime = env.MakeRuntime();
+    CHECK(runtime->Initialize().ok());
+    CHECK(runtime->SynchronizeOnce().ok());
+    const std::optional<EntityRecord> before = runtime->FindBySource(DeviceSource(lamp));
+    CHECK(before.has_value());
+    const StableUid lampUid = before ? before->stableUid : StableUid{};
+
+    // Same controller serial + route, different deviceNo/name: the device is
+    // still the same entity; only basic info/state follow the snapshot.
+    DeviceSpec renamed = lamp;
+    renamed.deviceNo   = "TERM-X-1-new";
+    renamed.deviceName = "Lamp B";
+    renamed.value      = "{\"switch\":\"off\"}";
+    env.cloud.devices.body = DevicesBody({ renamed });
+    const HostRuntimeSyncResult resync = runtime->SynchronizeOnce();
+    CHECK(resync.ok());
+    CHECK_EQ_INT(resync.stats.created, 0);
+    const std::optional<EntityRecord> updated = runtime->FindBySource(DeviceSource(renamed));
+    CHECK(updated.has_value());
+    CHECK(updated && updated->stableUid == lampUid);
+    CHECK(updated && updated->sourceKey.objectNo == "TERM-X-1-new");
+    CHECK(updated && updated->name == "Lamp B");
+    CHECK(updated && updated->state.onOff == std::optional<bool>(false));
+    CHECK_EQ_INT(runtime->Snapshot().records.size(), 1);
+
+    // Another route on the same terminal is a distinct device.
+    DeviceSpec other = renamed;
+    other.routeNum   = 2;
+    other.deviceNo   = "TERM-X-2";
+    other.deviceName = "Lamp C";
+    other.value      = "{\"switch\":\"on\"}";
+    env.cloud.devices.body = DevicesBody({ renamed, other });
+    const HostRuntimeSyncResult added = runtime->SynchronizeOnce();
+    CHECK(added.ok());
+    CHECK_EQ_INT(added.stats.created, 1);
+    const std::optional<EntityRecord> otherRecord = runtime->FindBySource(DeviceSource(other));
+    CHECK(otherRecord.has_value());
+    CHECK(otherRecord && otherRecord->stableUid != lampUid);
+    CHECK_EQ_INT(runtime->Snapshot().records.size(), 2);
+
+    // Disappearing device rows are removed from the store and do not return
+    // after a restart.
+    env.cloud.devices.body = DevicesBody({ renamed });
+    CHECK(runtime->SynchronizeOnce().ok());
+    CHECK(!runtime->FindBySource(DeviceSource(other)).has_value());
+    CHECK(runtime->Stop().ok());
+    runtime.reset();
+
+    std::unique_ptr<HostRuntime> restarted = env.MakeRuntime();
+    CHECK(restarted->Initialize().ok());
+    CHECK_EQ_INT(restarted->Snapshot().records.size(), 1);
+    CHECK(restarted->FindBySource(DeviceSource(renamed)).has_value());
+    CHECK(!restarted->FindBySource(DeviceSource(other)).has_value());
 }
 
 void TestCloudFailuresKeepLastValidState()
@@ -592,7 +650,7 @@ void TestCloudFailuresKeepLastValidState()
     CHECK(unchangedLamp && unchangedLamp->present);
     CHECK(unchangedLamp && unchangedLamp->availability == Availability::kStale);
     CHECK(runtime->FindBySource(GroupSource(group)) &&
-          runtime->FindBySource(GroupSource(group))->present); // no partial tombstone either
+          runtime->FindBySource(GroupSource(group))->present); // no partial deletion either
     CHECK_EQ_INT(runtime->Snapshot().records.size(), 3);
 
     // Recovering applies the pending name change and makes everything fresh.
@@ -747,28 +805,25 @@ void TestIsUseFilterAndPendingPublication()
     CHECK(stillPublished && stillPublished->state.onOff == std::optional<bool>(false));
     CHECK(stillPublished && stillPublished->state.brightnessPercent == std::optional<uint8_t>(50));
 
-    // isUse changing to 0 on an existing device tombstones it (same UID); a
-    // later isUse=1 brings it back.
+    // isUse changing to 0 on an existing device deletes it from the local
+    // store; a later isUse=1 recreates it as a new entity.
     used.isUse                               = 0;
     env.cloud.devices.body                   = DevicesBody({ used, unused, pending });
     const HostRuntimeSyncResult filteredAway = restarted->SynchronizeOnce();
     CHECK(filteredAway.ok());
     CHECK_EQ_INT(filteredAway.stats.devicesSkippedByIsUse, 2);
-    CHECK_EQ_INT(filteredAway.stats.tombstoned, 1);
-    const std::optional<EntityRecord> goneUsed = restarted->FindBySource(DeviceSource(used));
-    CHECK(goneUsed && !goneUsed->present);
-    CHECK(goneUsed && goneUsed->stableUid == usedUid);
-    CHECK(restarted->FindBySource(DeviceSource(used)) &&
-          restarted->FindBySource(DeviceSource(used))->availability == Availability::kStale);
-    CHECK(restarted->Snapshot().records.size() == 2); // still present as tombstone
+    CHECK_EQ_INT(filteredAway.stats.deleted, 1);
+    CHECK(!restarted->FindBySource(DeviceSource(used)).has_value());
+    CHECK_EQ_INT(restarted->Snapshot().records.size(), 1); // only the published pending dimmer remains
     CHECK_EQ_INT(restarted->PendingCount(), 0);
 
     used.isUse                           = 1;
     env.cloud.devices.body               = DevicesBody({ used, unused, pending });
     const HostRuntimeSyncResult returned = restarted->SynchronizeOnce();
     CHECK(returned.ok());
-    CHECK_EQ_INT(returned.stats.restored, 1);
-    CHECK(restarted->FindBySource(DeviceSource(used)) && restarted->FindBySource(DeviceSource(used))->stableUid == usedUid);
+    CHECK_EQ_INT(returned.stats.created, 1);
+    CHECK(restarted->FindBySource(DeviceSource(used)) &&
+          restarted->FindBySource(DeviceSource(used))->stableUid != usedUid);
     CHECK(restarted->FindBySource(DeviceSource(used)) && restarted->FindBySource(DeviceSource(used))->present);
     CHECK(restarted->FindBySource(DeviceSource(used)) &&
           restarted->FindBySource(DeviceSource(used))->availability == Availability::kFresh);
@@ -875,19 +930,23 @@ void TestMappingAndIdentityFailures()
     CHECK(!invalidKey.ok());
     CHECK(invalidKey.status.code == HostRuntimeErrorCode::kInvalidSourceKey);
 
-    // A changed profile for an existing stable source is rejected, not
-    // silently turned into a new device type under the same stableUid.
-    DeviceSpec changedProfile                  = lamp;
-    changedProfile.deviceTypeNo                = "1-003"; // Switch instead of OnOffLight
-    changedProfile.deviceSubTypeNo             = "1-003-001";
-    changedProfile.value                       = "{\"switch\":\"on\"}";
-    env.cloud.devices.body                     = DevicesBody({ changedProfile, color });
-    const HostRuntimeSyncResult profileFailure = runtime->SynchronizeOnce();
-    CHECK(!profileFailure.ok());
-    CHECK(profileFailure.status.code == HostRuntimeErrorCode::kProfileChanged);
-    CHECK(runtime->FindBySource(DeviceSource(lamp)) &&
-          runtime->FindBySource(DeviceSource(lamp))->profile == ProfileId::kOnOffLight);
-    CHECK(runtime->FindBySource(DeviceSource(lamp)) && runtime->FindBySource(DeviceSource(lamp))->stableUid == lampUid);
+    // A changed profile for an existing identity keeps the old device type
+    // and state; only basic information (here the name) follows the cloud.
+    DeviceSpec changedProfile      = lamp;
+    changedProfile.deviceName      = "Renamed While Type Changed";
+    changedProfile.deviceTypeNo    = "1-003"; // Switch instead of OnOffLight
+    changedProfile.deviceSubTypeNo = "1-003-001";
+    changedProfile.value           = "{\"switch\":\"off\"}";
+    env.cloud.devices.body         = DevicesBody({ changedProfile, color });
+    const HostRuntimeSyncResult profileChange = runtime->SynchronizeOnce();
+    CHECK(profileChange.ok());
+    const std::optional<EntityRecord> keptLamp = runtime->FindBySource(DeviceSource(lamp));
+    CHECK(keptLamp.has_value());
+    CHECK(keptLamp && keptLamp->stableUid == lampUid);
+    CHECK(keptLamp && keptLamp->profile == ProfileId::kOnOffLight);
+    CHECK(keptLamp && keptLamp->name == "Renamed While Type Changed");
+    CHECK(keptLamp && keptLamp->state.onOff == std::optional<bool>(true)); // state not overwritten
+    CHECK(keptLamp && keptLamp->sourceTypeNo == "1-001"); // type metadata stays with old profile
     CHECK_EQ_INT(runtime->Snapshot().records.size(), 2);
 
     // Recover again.
@@ -915,7 +974,7 @@ void TestPersistenceFailureAndRetry()
 
     sqlite3 * rawDb = nullptr;
     CHECK_EQ_INT(sqlite3_open(env.db.path.c_str(), &rawDb), SQLITE_OK);
-    const char * createTrigger = "CREATE TRIGGER dxh_test_fail_entity_update BEFORE UPDATE ON entity "
+    const char * createTrigger = "CREATE TRIGGER dxh_test_fail_entity_update BEFORE UPDATE ON t_entity "
                                  "BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;";
     char * errorText           = nullptr;
     CHECK(sqlite3_exec(rawDb, createTrigger, nullptr, nullptr, &errorText) == SQLITE_OK);
@@ -1264,8 +1323,9 @@ void TestMakeHostRuntimeOptionsFromConfig()
 int main()
 {
     TestFirstSnapshotSyncAndRestart();
-    TestUpdatesMergeTombstonesAndResurrection();
-    TestTombstonePersistsAcrossRestart();
+    TestUpdatesMergeDeleteAndRecreate();
+    TestSyncIdentityByTerminalAndRoute();
+    TestDeletionPersistsAcrossRestart();
     TestCloudFailuresKeepLastValidState();
     TestLoginFailureRetriedNextSync();
     TestIsUseFilterAndPendingPublication();

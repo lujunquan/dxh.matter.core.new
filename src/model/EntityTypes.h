@@ -115,6 +115,13 @@ struct SourceKey
 
 bool operator==(const SourceKey & left, const SourceKey & right);
 
+/// True when two source keys denote the same cloud device/group for
+/// synchronization reconciliation.  Devices with a controller serial match
+/// on (houseNo, terminalSequence, routeNum) regardless of objectNo (deviceNo);
+/// groups and devices without a controller serial (virtual devices) match on
+/// (houseNo, objectNo).
+bool SameEntityIdentity(const SourceKey & left, const SourceKey & right);
+
 /// Values match the original HAP PositionState (0=closing, 1=opening,
 /// 2=stopped), which keeps source updates unambiguous at this layer.
 enum class WindowMotion : uint8_t

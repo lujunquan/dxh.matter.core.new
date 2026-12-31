@@ -54,6 +54,14 @@ public:
 
     std::optional<model::EntityRecord> Find(const model::StableUid & uid) const;
     std::optional<model::EntityRecord> FindBySource(const model::SourceKey & sourceKey) const;
+    /// Sync identity lookup (controller serial + route for devices with a
+    /// serial, objectNo otherwise); see model::SameEntityIdentity().
+    std::optional<model::EntityRecord> FindByIdentity(const model::SourceKey & sourceKey) const;
+
+    /// Deletes one catalog entity (used when a synced entity disappears from
+    /// the cloud snapshot).  Bumps the snapshot revision; emits no record
+    /// event (consumers observe the absence in the next Snapshot()).
+    bool Remove(const model::StableUid & uid);
 
     /// Deterministic (stableUid order) full view; includes present=false
     /// tombstones so a resynchronising consumer can retire endpoints.
@@ -76,6 +84,9 @@ public:
     UpdateResult SetPresent(const model::StableUid & uid, bool present);
     UpdateResult SetRoutingMeta(const model::StableUid & uid, std::string hostSequence,
                                 std::vector<std::string> syncHostSequences);
+    UpdateResult SetSourceKey(const model::StableUid & uid, model::SourceKey sourceKey);
+    UpdateResult SetSourceMeta(const model::StableUid & uid, std::string sourceTypeNo, std::string sourceSubTypeNo,
+                               std::string model, std::string firmware);
 
 private:
     void Publish(const model::EntityRecord & record);

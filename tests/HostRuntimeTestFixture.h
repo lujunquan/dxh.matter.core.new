@@ -191,8 +191,8 @@ struct DeviceSpec
 {
     std::string deviceNo         = "dev-1";
     std::string deviceName       = "Lamp One";
-    std::string terminalSequence = "TERM-1";
-    int routeNum                 = 1;
+    std::string terminalSequence; // empty = virtual device (identity falls back to deviceNo)
+    int routeNum                 = 0;
     std::string houseNo          = kHouseNo;
     int isUse                    = 1;
     bool isOnline                = true;

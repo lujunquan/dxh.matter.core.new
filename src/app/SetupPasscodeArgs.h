@@ -10,7 +10,7 @@
  * passcode comes from the command line (LinuxDeviceOptions payload), the
  * KVS, or the test fallback.  This class creates the passcode once, on the
  * first start: a random spec-valid PIN is drawn and stored in the StateStore
- * ("setup_pin" table, schema v3).  Every later start loads the stored value
+ * ("t_setup_pin" table, schema v4).  Every later start loads the stored value
  * and passes "--passcode <PIN>", so the pairing PIN never changes.  The same
  * payload drives the QR code / manual pairing code the local admin HTTP API
  * reports, so onboarding stays consistent with the verifier.

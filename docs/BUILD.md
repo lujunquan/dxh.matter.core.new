@@ -132,7 +132,7 @@ ninja -C out/debug -v
 # 等价于：
 # out/debug/dxh-matter-bridge --discriminator 1234 \
 #   --KVS /tmp/dxh-matter-bridge.kvs
-# 配网 PIN 首次启动时随机生成并写入 SQLite 的 setup_pin 表（duwiSqliteConfig，
+# 配网 PIN 首次启动时随机生成并写入 SQLite 的 t_setup_pin 表（duwiSqliteConfig，
 # 默认 db/duwi.db），后续启动保持不变；命令行传 --passcode <PIN> 可显式覆盖。
 ```
 
@@ -160,7 +160,7 @@ scripts/run_in_build_env.sh \
 ```bash
 CT=third_party/connectedhomeip/out/darwin-arm64-chip-tool-clang/chip-tool
 
-# 配网 PIN：SQLite setup_pin 表 / 启动时打印的 QR 或 manual pairing code
+# 配网 PIN：SQLite t_setup_pin 表 / 启动时打印的 QR 或 manual pairing code
 $CT pairing onnetwork 1 <PIN>
 $CT descriptor read parts-list 1 0
 # 动态 endpoint 号从 3 起按 stableUid 持久分配，先用 parts-list 找到实际编号

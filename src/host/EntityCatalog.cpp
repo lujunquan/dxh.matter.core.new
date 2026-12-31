@@ -38,7 +38,7 @@ bool EntityCatalog::Add(model::EntityRecord record)
     }
     for (const auto & entry : mEntities)
     {
-        if (entry.second.sourceKey == record.sourceKey)
+        if (model::SameEntityIdentity(entry.second.sourceKey, record.sourceKey))
         {
             return false;
         }
@@ -61,6 +61,18 @@ std::optional<model::EntityRecord> EntityCatalog::Find(const model::StableUid & 
     return it->second;
 }
 
+std::optional<model::EntityRecord> EntityCatalog::FindByIdentity(const model::SourceKey & sourceKey) const
+{
+    for (const auto & entry : mEntities)
+    {
+        if (model::SameEntityIdentity(entry.second.sourceKey, sourceKey))
+        {
+            return entry.second;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<model::EntityRecord> EntityCatalog::FindBySource(const model::SourceKey & sourceKey) const
 {
     for (const auto & entry : mEntities)
@@ -71,6 +83,16 @@ std::optional<model::EntityRecord> EntityCatalog::FindBySource(const model::Sour
         }
     }
     return std::nullopt;
+}
+
+bool EntityCatalog::Remove(const model::StableUid & uid)
+{
+    if (mEntities.erase(uid) == 0)
+    {
+        return false;
+    }
+    ++mSnapshotRevision;
+    return true;
 }
 
 CatalogSnapshot EntityCatalog::Snapshot() const
@@ -193,6 +215,45 @@ UpdateResult EntityCatalog::SetRoutingMeta(const model::StableUid & uid, std::st
     }
     it->second.hostSequence       = std::move(hostSequence);
     it->second.syncHostSequences  = std::move(syncHostSequences);
+    ++it->second.revision;
+    Publish(it->second);
+    return UpdateResult::kChanged;
+}
+
+UpdateResult EntityCatalog::SetSourceKey(const model::StableUid & uid, model::SourceKey sourceKey)
+{
+    const auto it = mEntities.find(uid);
+    if (it == mEntities.end())
+    {
+        return UpdateResult::kUnknown;
+    }
+    if (it->second.sourceKey == sourceKey)
+    {
+        return UpdateResult::kNoChange;
+    }
+    it->second.sourceKey = std::move(sourceKey);
+    ++it->second.revision;
+    Publish(it->second);
+    return UpdateResult::kChanged;
+}
+
+UpdateResult EntityCatalog::SetSourceMeta(const model::StableUid & uid, std::string sourceTypeNo, std::string sourceSubTypeNo,
+                                          std::string model, std::string firmware)
+{
+    const auto it = mEntities.find(uid);
+    if (it == mEntities.end())
+    {
+        return UpdateResult::kUnknown;
+    }
+    if (it->second.sourceTypeNo == sourceTypeNo && it->second.sourceSubTypeNo == sourceSubTypeNo &&
+        it->second.model == model && it->second.firmware == firmware)
+    {
+        return UpdateResult::kNoChange;
+    }
+    it->second.sourceTypeNo    = std::move(sourceTypeNo);
+    it->second.sourceSubTypeNo = std::move(sourceSubTypeNo);
+    it->second.model           = std::move(model);
+    it->second.firmware        = std::move(firmware);
     ++it->second.revision;
     Publish(it->second);
     return UpdateResult::kChanged;

@@ -185,8 +185,8 @@ DXH_ENV=prod ./scripts/build.sh     # 正式环境 -> out/prod
   - `duwiRpsconfig`（RPS WebSocket 地址与凭据）
   - `duwiSqliteConfig`（`path/` + `schema`，如 `db/duwi.db`）
   - `duwiMqttBrokerConfig`、`duwiUDPConfig`、`logHttpClientConfig`
-- **SQLite（`db/duwi.db`，schema v3）**：`entity`、`endpoint_publication`、`binding`、
-  `setup_pin`、`schema_migration`；`entity` 的状态属性整体存 `state_json`；
+- **SQLite（`db/duwi.db`，schema v4）**：`t_entity`、`t_endpoint_publication`、`t_binding`、
+  `t_setup_pin`、`t_schema_migration`；`t_entity` 的状态属性整体存 `state_json`；
   完整表结构、约束、迁移与运维说明见 [docs/DATABASE.md](docs/DATABASE.md)。
 - **Matter KVS**（`--KVS`，默认 `/tmp/dxh-matter-bridge.kvs`）：fabric/ACL 与
   属性持久化（如 EP0 NodeLabel）。
@@ -199,11 +199,11 @@ DXH_ENV=prod ./scripts/build.sh     # 正式环境 -> out/prod
 
 ## 6. 配网与常用验证
 
-Matter setup PIN 首次启动时随机生成并持久化在 SQLite `setup_pin` 表，后续启动
+Matter setup PIN 首次启动时随机生成并持久化在 SQLite `t_setup_pin` 表，后续启动
 不变；也可用 `--passcode <PIN>` 显式指定。查看：
 
 ```bash
-sqlite3 db/duwi.db "SELECT passcode FROM setup_pin"
+sqlite3 db/duwi.db "SELECT passcode FROM t_setup_pin"
 ```
 
 桥接器自身名称为 `DUWI Bridge <短码>`：配网发现阶段通过 mDNS `_matterc._udp`

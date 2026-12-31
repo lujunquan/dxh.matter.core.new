@@ -147,18 +147,22 @@ public:
     /// POST /matter/fabrics/remove.  The caller (LocalAdminHttp) has already
     /// validated the target-bound confirmation phrase.  On the Matter thread
     /// this calls FabricTable::Delete(index) and expires the removed fabric's
-    /// sessions; the Server fabric delegate clears ACL/group state.  There is
+    /// sessions; the Server fabric delegate clears ACL/group state.  Removing
+    /// the last fabric also reopens a basic commissioning window.  There is
     /// no "force" flag and no implicit retry: a not-found index is an error.
     MatterAdminResult RemoveFabric(std::uint8_t fabricIndex, std::chrono::milliseconds wait = kDefaultWait);
 
     /// POST /matter/factory-reset.  Calls the SDK's Server::ScheduleFactoryReset()
     /// (delete all fabrics + HandleServerShuttingDown +
     /// ConfigurationMgr().InitiateFactoryReset()) and reports whether the
-    /// fabric table was verified empty afterwards.  The SDK config/KVS reset
-    /// is platform-specific (on Darwin ConfigurationManagerImpl logs
-    /// "not implemented" and is a no-op; the Linux implementation clears the
-    /// KVS config).  Host entities, endpoint publication rows, the endpoint-id
-    /// history and the cloud binding are NOT cleared by this endpoint.
+    /// fabric table was verified empty afterwards.  When the fabric table is
+    /// empty, a basic commissioning window is reopened automatically so the
+    /// device can be commissioned again without restarting.  The SDK
+    /// config/KVS reset is platform-specific (on Darwin
+    /// ConfigurationManagerImpl logs "not implemented" and is a no-op; the
+    /// Linux implementation clears the KVS config).  Host entities, endpoint
+    /// publication rows, the endpoint-id history and the cloud binding are NOT
+    /// cleared by this endpoint.
     MatterAdminResult FactoryReset(std::chrono::milliseconds wait = kDefaultWait);
 
     /// Any thread except the Matter thread.  Wakes all in-flight waiters and

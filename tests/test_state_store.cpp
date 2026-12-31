@@ -401,25 +401,28 @@ void TestEmptyDatabaseMigrationAndPragmas()
     // Re-open a migrated database: no duplicate migration row, same version.
     CHECK_OK(store.Open(file.path));
     CHECK(store.SchemaVersion() == StateStore::kSchemaVersion);
-    CHECK(store.SchemaVersion() == 3);
+    CHECK(store.SchemaVersion() == 4);
     CHECK_OK(store.Close());
 
     RawDatabase raw(file.path);
     CHECK(raw.db != nullptr);
-    CHECK(raw.Scalar("SELECT count(*) FROM schema_migration") == 3);
-    CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 1 AND name = 'initial'") == 1);
-    CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 2 AND name = 'binding_and_routing_meta'") == 1);
-    CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 3 AND name = 'setup_pin'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration") == 4);
+    CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration WHERE version = 1 AND name = 'initial'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration WHERE version = 2 AND name = 'binding_and_routing_meta'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration WHERE version = 3 AND name = 'setup_pin'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration WHERE version = 4 AND name = 'table_name_prefix'") == 1);
     CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
-                     "('schema_migration', 'entity', 'endpoint_publication', "
-                     "'binding', 'setup_pin')") == 5);
+                     "('t_schema_migration', 't_entity', 't_endpoint_publication', "
+                     "'t_binding', 't_setup_pin')") == 5);
+    CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                     "('schema_migration', 'entity', 'endpoint_publication', 'binding', 'setup_pin')") == 0);
     CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
-                     "('entity_source_key_unique', 'endpoint_publication_endpoint_id_unique', "
-                     "'endpoint_publication_unique_id_unique')") == 3);
+                     "('t_entity_source_key_unique', 't_endpoint_publication_endpoint_id_unique', "
+                     "'t_endpoint_publication_unique_id_unique')") == 3);
     // EntityState is one JSON value column, not a wide set of state columns.
-    CHECK(raw.Scalar("SELECT count(*) FROM pragma_table_info('entity') WHERE name = 'state_json'") == 1);
-    CHECK(raw.Scalar("SELECT count(*) FROM pragma_table_info('entity') WHERE name = 'state_version'") == 1);
-    CHECK(raw.Scalar("SELECT count(*) FROM pragma_table_info('entity') WHERE name IN "
+    CHECK(raw.Scalar("SELECT count(*) FROM pragma_table_info('t_entity') WHERE name = 'state_json'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM pragma_table_info('t_entity') WHERE name = 'state_version'") == 1);
+    CHECK(raw.Scalar("SELECT count(*) FROM pragma_table_info('t_entity') WHERE name IN "
                      "('on_off', 'brightness_percent', 'color_temperature_kelvin', "
                      "'color_hue_degrees', 'color_saturation_percent', 'lift_percent', "
                      "'target_lift_percent', 'tilt_degrees', 'target_tilt_degrees', "
@@ -459,9 +462,9 @@ void TestEntityRoundTripAllFields()
     {
         RawDatabase raw(file.path);
         CHECK(raw.db != nullptr);
-        CHECK(raw.Scalar("SELECT state_version FROM entity WHERE stable_uid = " + HexBlobLiteral(record.stableUid)) == 1);
+        CHECK(raw.Scalar("SELECT state_version FROM t_entity WHERE stable_uid = " + HexBlobLiteral(record.stableUid)) == 1);
         const std::string stateJson =
-            raw.Text("SELECT state_json FROM entity WHERE stable_uid = " + HexBlobLiteral(record.stableUid));
+            raw.Text("SELECT state_json FROM t_entity WHERE stable_uid = " + HexBlobLiteral(record.stableUid));
         CHECK(!stateJson.empty());
         CHECK(stateJson.front() == '{');
         CHECK(stateJson.back() == '}');
@@ -521,7 +524,7 @@ void TestEntityOptionalAbsenceAndZeroValues()
     {
         RawDatabase raw(file.path);
         CHECK(raw.db != nullptr);
-        CHECK(raw.Text("SELECT state_json FROM entity WHERE stable_uid = " + HexBlobLiteral(minimal.stableUid)) == "{}");
+        CHECK(raw.Text("SELECT state_json FROM t_entity WHERE stable_uid = " + HexBlobLiteral(minimal.stableUid)) == "{}");
     }
 
     // A present-but-zero value stays present (NULL and 0 are different).
@@ -820,7 +823,7 @@ void TestEndpointPublicationUniquenessAndRecovery()
     {
         RawDatabase raw(file.path);
         CHECK(raw.db != nullptr);
-        const std::string sql = "INSERT INTO endpoint_publication (stable_uid, endpoint_id, unique_id, "
+        const std::string sql = "INSERT INTO t_endpoint_publication (stable_uid, endpoint_id, unique_id, "
                                 "profile_id, profile_revision, configuration_version, active) VALUES (" +
             HexBlobLiteral(Uid(21)) + ", 4, '" + dxh::model::ToUniqueId(Uid(21)) + "', 1, 1, 1, 1)";
         const int rc = raw.Exec(sql);
@@ -1042,7 +1045,7 @@ void TestSchemaErrorsAndCorruption()
         TempFile file;
         {
             RawDatabase raw(file.path);
-            CHECK(raw.Exec("CREATE TABLE entity (x INTEGER)") == SQLITE_OK);
+            CHECK(raw.Exec("CREATE TABLE t_entity (x INTEGER)") == SQLITE_OK);
         }
         StateStore store;
         CHECK_ERROR(store.Open(file.path), StateStoreErrorCode::kSchemaError);
@@ -1059,7 +1062,7 @@ void TestSchemaErrorsAndCorruption()
         }
         {
             RawDatabase raw(file.path);
-            CHECK(raw.Exec("UPDATE schema_migration SET version = 4 WHERE version = 3") == SQLITE_OK);
+            CHECK(raw.Exec("UPDATE t_schema_migration SET version = 5 WHERE version = 4") == SQLITE_OK);
         }
         StateStore store;
         CHECK_ERROR(store.Open(file.path), StateStoreErrorCode::kSchemaError);
@@ -1076,7 +1079,7 @@ void TestSchemaErrorsAndCorruption()
         }
         {
             RawDatabase raw(file.path);
-            CHECK(raw.Exec("DROP TABLE entity") == SQLITE_OK);
+            CHECK(raw.Exec("DROP TABLE t_entity") == SQLITE_OK);
         }
         StateStore store;
         CHECK_ERROR(store.Open(file.path), StateStoreErrorCode::kSchemaError);
@@ -1093,7 +1096,7 @@ void TestSchemaErrorsAndCorruption()
         }
         {
             RawDatabase raw(file.path);
-            CHECK(raw.Exec("DROP INDEX endpoint_publication_endpoint_id_unique") == SQLITE_OK);
+            CHECK(raw.Exec("DROP INDEX t_endpoint_publication_endpoint_id_unique") == SQLITE_OK);
         }
         StateStore store;
         CHECK_ERROR(store.Open(file.path), StateStoreErrorCode::kSchemaError);
@@ -1112,7 +1115,7 @@ void TestSchemaErrorsAndCorruption()
         }
         {
             RawDatabase raw(file.path);
-            CHECK(raw.Exec("UPDATE entity SET online = 77") == SQLITE_OK);
+            CHECK(raw.Exec("UPDATE t_entity SET online = 77") == SQLITE_OK);
         }
         StateStore store;
         CHECK_OK(store.Open(file.path));
@@ -1146,7 +1149,7 @@ void TestStateJsonValidationAndCorruption()
     auto expectCorrupt      = [&](const std::string & stateJson, int stateVersion = 1) {
         RawDatabase raw(file.path);
         CHECK(raw.db != nullptr);
-        CHECK(raw.Exec("UPDATE entity SET state_json = '" + stateJson + "', state_version = " + std::to_string(stateVersion) +
+        CHECK(raw.Exec("UPDATE t_entity SET state_json = '" + stateJson + "', state_version = " + std::to_string(stateVersion) +
                             where) == SQLITE_OK);
         std::optional<EntityRecord> loaded;
         CHECK_ERROR(store.LoadEntity(record.stableUid, loaded), StateStoreErrorCode::kCorruptData);
@@ -1175,7 +1178,7 @@ void TestStateJsonValidationAndCorruption()
     {
         RawDatabase raw(file.path);
         CHECK(raw.db != nullptr);
-        CHECK(raw.Exec("UPDATE entity SET state_version = 1, state_json = "
+        CHECK(raw.Exec("UPDATE t_entity SET state_version = 1, state_json = "
                        "'{\"on_off\":false,\"temperature_centi_c\":-500,\"illuminance_lux\":12.5,"
                        "\"air_quality\":2}'" +
                        where) == SQLITE_OK);
@@ -1390,12 +1393,37 @@ bool FileExists(const std::string & path)
     return true;
 }
 
-/// Turns a current (v3) database back into exactly the v1 schema: v2 adds the
-/// binding table + two entity columns + row, v3 adds the setup_pin table.
+/// Renames the current (v4) t_-prefixed tables and indexes back to their
+/// legacy schema v3 names.  Used to build historical fixtures for migration
+/// tests (v1/v2/v3 downgrades only drop or alter objects after this).
+void RenameCurrentTablesToLegacy(RawDatabase & raw)
+{
+    CHECK(raw.Exec("DROP INDEX t_entity_source_key_unique") == SQLITE_OK);
+    CHECK(raw.Exec("ALTER TABLE t_entity RENAME TO entity") == SQLITE_OK);
+    CHECK(raw.Exec("CREATE UNIQUE INDEX entity_source_key_unique "
+                   "ON entity (source_kind, house_no, terminal_sequence, route_num, object_no)") == SQLITE_OK);
+
+    CHECK(raw.Exec("DROP INDEX t_endpoint_publication_endpoint_id_unique") == SQLITE_OK);
+    CHECK(raw.Exec("DROP INDEX t_endpoint_publication_unique_id_unique") == SQLITE_OK);
+    CHECK(raw.Exec("ALTER TABLE t_endpoint_publication RENAME TO endpoint_publication") == SQLITE_OK);
+    CHECK(raw.Exec("CREATE UNIQUE INDEX endpoint_publication_endpoint_id_unique "
+                   "ON endpoint_publication (endpoint_id)") == SQLITE_OK);
+    CHECK(raw.Exec("CREATE UNIQUE INDEX endpoint_publication_unique_id_unique "
+                   "ON endpoint_publication (unique_id)") == SQLITE_OK);
+
+    CHECK(raw.Exec("ALTER TABLE t_binding RENAME TO binding") == SQLITE_OK);
+    CHECK(raw.Exec("ALTER TABLE t_setup_pin RENAME TO setup_pin") == SQLITE_OK);
+    CHECK(raw.Exec("ALTER TABLE t_schema_migration RENAME TO schema_migration") == SQLITE_OK);
+}
+
+/// Turns a current (v4) database back into exactly the v1 schema: v2 adds the
+/// binding table + two entity columns + row, v3 adds the setup_pin table,
+/// v4 adds the t_ prefix.
 void DowngradeDatabaseToSchemaV1(const std::string & path)
 {
     RawDatabase raw(path);
     CHECK(raw.db != nullptr);
+    RenameCurrentTablesToLegacy(raw);
     CHECK(raw.Exec("DROP TABLE IF EXISTS setup_pin") == SQLITE_OK);
     CHECK(raw.Exec("DROP TABLE IF EXISTS binding") == SQLITE_OK);
     CHECK(raw.Exec("ALTER TABLE entity DROP COLUMN sync_host_sequences") == SQLITE_OK);
@@ -1425,7 +1453,7 @@ void TestSchemaV2MigrationWithBackupAndIdempotence()
         CHECK_OK(store.Open(file.path));
         CHECK(store.IsOpen());
         CHECK(store.SchemaVersion() == StateStore::kSchemaVersion);
-        CHECK(store.SchemaVersion() == 3);
+        CHECK(store.SchemaVersion() == 4);
         CHECK(store.LastMigrationBackupPath() == backupPath);
         CHECK(FileExists(backupPath));
 
@@ -1463,11 +1491,14 @@ void TestSchemaV2MigrationWithBackupAndIdempotence()
     {
         RawDatabase raw(file.path);
         CHECK(raw.db != nullptr);
-        CHECK(raw.Scalar("SELECT count(*) FROM schema_migration") == 3);
-        CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 2 AND name = 'binding_and_routing_meta'") == 1);
-        CHECK(raw.Scalar("SELECT count(*) FROM schema_migration WHERE version = 3 AND name = 'setup_pin'") == 1);
-        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'binding'") == 1);
-        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'setup_pin'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration") == 4);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration WHERE version = 2 AND name = 'binding_and_routing_meta'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration WHERE version = 3 AND name = 'setup_pin'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration WHERE version = 4 AND name = 'table_name_prefix'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 't_binding'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 't_setup_pin'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                         "('schema_migration', 'entity', 'endpoint_publication', 'binding', 'setup_pin')") == 0);
     }
 
     // Already at the current version: no migration and no new backup. Remove
@@ -1541,8 +1572,9 @@ void TestSchemaV2MigrationFailureRollsBackAndRetries()
     }
     {
         RawDatabase raw(file.path);
-        CHECK(raw.Scalar("SELECT count(*) FROM schema_migration") == 3);
-        CHECK(raw.Scalar("SELECT count(*) FROM entity") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration") == 4);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration WHERE version = 4 AND name = 'table_name_prefix'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_entity") == 1);
     }
     std::remove(backupPath.c_str());
 }
@@ -1622,7 +1654,7 @@ void TestSchemaMigrationVersionSequenceValidation()
     }
     {
         RawDatabase raw(file.path);
-        CHECK(raw.Exec("DELETE FROM schema_migration WHERE version = 1") == SQLITE_OK);
+        CHECK(raw.Exec("DELETE FROM t_schema_migration WHERE version = 1") == SQLITE_OK);
     }
     StateStore store;
     CHECK_ERROR(store.Open(file.path), StateStoreErrorCode::kSchemaError);
@@ -1636,7 +1668,7 @@ void TestSchemaMigrationVersionSequenceValidation()
     }
     {
         RawDatabase raw(nameFile.path);
-        CHECK(raw.Exec("UPDATE schema_migration SET name = 'bogus' WHERE version = 2") == SQLITE_OK);
+        CHECK(raw.Exec("UPDATE t_schema_migration SET name = 'bogus' WHERE version = 2") == SQLITE_OK);
     }
     StateStore store2;
     CHECK_ERROR(store2.Open(nameFile.path), StateStoreErrorCode::kSchemaError);
@@ -1715,16 +1747,30 @@ void TestSetupPinPersistence()
     }
 }
 
-/// Turns a current (v3) database back into exactly the v2 schema (drops the
-/// setup_pin table added by v3).
+/// Turns a current (v4) database back into exactly the v2 schema (removes
+/// the v4 t_ prefix, then drops the setup_pin table added by v3).
 void DowngradeDatabaseToSchemaV2(const std::string & path)
 {
     RawDatabase raw(path);
     CHECK(raw.db != nullptr);
+    RenameCurrentTablesToLegacy(raw);
     CHECK(raw.Exec("DROP TABLE IF EXISTS setup_pin") == SQLITE_OK);
     CHECK(raw.Exec("DELETE FROM schema_migration WHERE version >= 3") == SQLITE_OK);
     CHECK(raw.Scalar("SELECT COALESCE(MAX(version), 0) FROM schema_migration") == 2);
     CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'setup_pin'") == 0);
+}
+
+/// Turns a current (v4) database back into exactly the v3 schema (removes
+/// the v4 t_ prefix and drops the v4 history row).
+void DowngradeDatabaseToSchemaV3(const std::string & path)
+{
+    RawDatabase raw(path);
+    CHECK(raw.db != nullptr);
+    RenameCurrentTablesToLegacy(raw);
+    CHECK(raw.Exec("DELETE FROM schema_migration WHERE version >= 4") == SQLITE_OK);
+    CHECK(raw.Scalar("SELECT COALESCE(MAX(version), 0) FROM schema_migration") == 3);
+    CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                     "('t_schema_migration', 't_entity', 't_endpoint_publication', 't_binding', 't_setup_pin')") == 0);
 }
 
 void TestSchemaV3SetupPinMigration()
@@ -1752,7 +1798,7 @@ void TestSchemaV3SetupPinMigration()
         StateStore store;
         CHECK_OK(store.Open(file.path));
         CHECK(store.SchemaVersion() == StateStore::kSchemaVersion);
-        CHECK(store.SchemaVersion() == 3);
+        CHECK(store.SchemaVersion() == 4);
         CHECK(store.LastMigrationBackupPath() == backupPath);
         CHECK(FileExists(backupPath));
 
@@ -1785,6 +1831,197 @@ void TestSchemaV3SetupPinMigration()
     std::remove(backupPath.c_str());
 }
 
+void TestSchemaV4TableRenameMigration()
+{
+    TempFile file;
+    const std::string backupPath = StateStore::MigrationBackupPath(file.path, 3);
+    std::remove(backupPath.c_str());
+    {
+        StateStore store;
+        CHECK_OK(store.Open(file.path));
+        CHECK_OK(store.SaveEntity(MakeMinimalRecord(130)));
+        CHECK_OK(store.SaveEndpointPublication(MakePublication(130, 3, true)));
+        dxh::host::StoredBinding binding;
+        binding.hostSequence    = "seq-v3";
+        binding.shortCode       = "654321";
+        binding.houseNo         = "house-v3";
+        binding.lanSecretKey    = "lan-secret-v3";
+        binding.hostControlMode = "lan";
+        binding.createTime      = "2026-01-02 00:00:00";
+        binding.updateTime      = "2026-01-02 00:00:00";
+        CHECK_OK(store.SaveBinding(binding));
+        CHECK_OK(store.SaveSetupPin(12345678));
+        CHECK_OK(store.Close());
+    }
+    DowngradeDatabaseToSchemaV3(file.path);
+
+    // The fixture is exactly schema v3 with legacy table and index names.
+    {
+        RawDatabase raw(file.path);
+        CHECK(raw.db != nullptr);
+        CHECK(raw.Scalar("SELECT COALESCE(MAX(version), 0) FROM schema_migration") == 3);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                         "('schema_migration', 'entity', 'endpoint_publication', 'binding', 'setup_pin')") == 5);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
+                         "('entity_source_key_unique', 'endpoint_publication_endpoint_id_unique', "
+                         "'endpoint_publication_unique_id_unique')") == 3);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                         "('t_schema_migration', 't_entity', 't_endpoint_publication', 't_binding', 't_setup_pin')") == 0);
+    }
+
+    {
+        StateStore store;
+        CHECK_OK(store.Open(file.path));
+        CHECK(store.SchemaVersion() == StateStore::kSchemaVersion);
+        CHECK(store.SchemaVersion() == 4);
+        CHECK(store.LastMigrationBackupPath() == backupPath);
+        CHECK(FileExists(backupPath));
+
+        std::vector<EntityRecord> entities;
+        CHECK_OK(store.LoadEntities(entities));
+        CHECK(entities.size() == 1);
+        if (entities.size() == 1)
+        {
+            CHECK(entities[0].stableUid == Uid(130));
+        }
+        std::vector<StoredEndpointPublication> publications;
+        CHECK_OK(store.LoadEndpointPublications(publications));
+        CHECK(publications.size() == 1);
+        if (publications.size() == 1)
+        {
+            CHECK(publications[0].endpointId == 3);
+        }
+        std::optional<dxh::host::StoredBinding> binding;
+        CHECK_OK(store.LoadBinding("seq-v3", binding));
+        CHECK(binding.has_value());
+        if (binding.has_value())
+        {
+            CHECK(binding->houseNo == "house-v3");
+            CHECK(binding->hostControlMode == "lan");
+        }
+        std::optional<uint32_t> pin;
+        CHECK_OK(store.LoadSetupPin(pin));
+        CHECK(pin.has_value());
+        if (pin.has_value())
+        {
+            CHECK(*pin == 12345678);
+        }
+        CHECK_OK(store.Close());
+    }
+
+    // The backup is a v3 snapshot with the legacy names and all data intact.
+    {
+        RawDatabase backup(backupPath);
+        CHECK(backup.db != nullptr);
+        CHECK(backup.Scalar("SELECT COALESCE(MAX(version), 0) FROM schema_migration") == 3);
+        CHECK(backup.Scalar("SELECT count(*) FROM schema_migration WHERE version = 4") == 0);
+        CHECK(backup.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                            "('schema_migration', 'entity', 'endpoint_publication', 'binding', 'setup_pin')") == 5);
+        CHECK(backup.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 't_%'") == 0);
+        CHECK(backup.Scalar("SELECT count(*) FROM entity") == 1);
+        CHECK(backup.Scalar("SELECT count(*) FROM endpoint_publication") == 1);
+        CHECK(backup.Scalar("SELECT count(*) FROM binding") == 1);
+        CHECK(backup.Scalar("SELECT count(*) FROM setup_pin") == 1);
+    }
+
+    // After migration only the t_-prefixed tables, indexes and history row remain.
+    {
+        RawDatabase raw(file.path);
+        CHECK(raw.db != nullptr);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration") == 4);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration WHERE version = 4 AND name = 'table_name_prefix'") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                         "('t_schema_migration', 't_entity', 't_endpoint_publication', 't_binding', 't_setup_pin')") == 5);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                         "('schema_migration', 'entity', 'endpoint_publication', 'binding', 'setup_pin')") == 0);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
+                         "('t_entity_source_key_unique', 't_endpoint_publication_endpoint_id_unique', "
+                         "'t_endpoint_publication_unique_id_unique')") == 3);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
+                         "('entity_source_key_unique', 'endpoint_publication_endpoint_id_unique', "
+                         "'endpoint_publication_unique_id_unique')") == 0);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_entity") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_endpoint_publication") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_binding") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_setup_pin") == 1);
+    }
+
+    // Already at v4: reopening does not migrate or create a backup again.
+    std::remove(backupPath.c_str());
+    {
+        StateStore store;
+        CHECK_OK(store.Open(file.path));
+        CHECK(store.SchemaVersion() == StateStore::kSchemaVersion);
+        CHECK(store.LastMigrationBackupPath().empty());
+        CHECK(!FileExists(backupPath));
+        CHECK_OK(store.Close());
+    }
+}
+
+void TestSchemaV4MigrationFailureRollsBack()
+{
+    TempFile file;
+    const std::string backupPath = StateStore::MigrationBackupPath(file.path, 3);
+    std::remove(backupPath.c_str());
+    {
+        StateStore store;
+        CHECK_OK(store.Open(file.path));
+        CHECK_OK(store.SaveEntity(MakeMinimalRecord(140)));
+        CHECK_OK(store.Close());
+    }
+    DowngradeDatabaseToSchemaV3(file.path);
+    {
+        RawDatabase raw(file.path);
+        CHECK(raw.Exec("CREATE TRIGGER block_v4_insert BEFORE INSERT ON schema_migration "
+                       "WHEN NEW.version = 4 BEGIN SELECT RAISE(ABORT, 'injected v4 insert failure'); END") == SQLITE_OK);
+    }
+
+    {
+        StateStore store;
+        StateStoreStatus status = store.Open(file.path);
+        CHECK(!status.ok());
+        CHECK_ERROR(status, StateStoreErrorCode::kConstraintViolation);
+        CHECK(!store.IsOpen());
+        CHECK(store.LastMigrationBackupPath() == backupPath);
+        CHECK(FileExists(backupPath));
+    }
+
+    // The failed v4 step leaves every table and the v3 history untouched.
+    {
+        RawDatabase raw(file.path);
+        CHECK(raw.Scalar("SELECT COALESCE(MAX(version), 0) FROM schema_migration") == 3);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                         "('schema_migration', 'entity', 'endpoint_publication', 'binding', 'setup_pin')") == 5);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 't_%'") == 0);
+        CHECK(raw.Scalar("SELECT count(*) FROM entity") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'block_v4_insert'") == 1);
+        CHECK(raw.Exec("DROP TRIGGER block_v4_insert") == SQLITE_OK);
+    }
+
+    // After removing the injected failure the same file migrates cleanly.
+    {
+        StateStore store;
+        CHECK_OK(store.Open(file.path));
+        CHECK(store.SchemaVersion() == StateStore::kSchemaVersion);
+        CHECK(store.LastMigrationBackupPath() == backupPath);
+        std::vector<EntityRecord> entities;
+        CHECK_OK(store.LoadEntities(entities));
+        CHECK(entities.size() == 1);
+        if (entities.size() == 1)
+        {
+            CHECK(entities[0].stableUid == Uid(140));
+        }
+        CHECK_OK(store.Close());
+    }
+    {
+        RawDatabase raw(file.path);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_schema_migration") == 4);
+        CHECK(raw.Scalar("SELECT count(*) FROM t_entity") == 1);
+        CHECK(raw.Scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 't_%'") == 5);
+    }
+    std::remove(backupPath.c_str());
+}
+
 } // namespace
 
 int main()
@@ -1808,6 +2045,8 @@ int main()
     TestSchemaMigrationVersionSequenceValidation();
     TestSetupPinPersistence();
     TestSchemaV3SetupPinMigration();
+    TestSchemaV4TableRenameMigration();
+    TestSchemaV4MigrationFailureRollsBack();
 
     std::printf("%d checks, %d failure(s)\n", gChecks.load(), gFailures.load());
     return gFailures == 0 ? 0 : 1;

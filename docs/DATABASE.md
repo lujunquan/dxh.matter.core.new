@@ -20,7 +20,7 @@
   [`tests/test_setup_passcode.cpp`](../tests/test_setup_passcode.cpp)、
   [`tests/test_endpoint_publication_recovery.cpp`](../tests/test_endpoint_publication_recovery.cpp)
 
-当前 schema 版本：**v3**（`StateStore::kSchemaVersion = 3`），默认文件
+当前 schema 版本：**v4**（`StateStore::kSchemaVersion = 4`），默认文件
 `db/duwi.db`。
 
 ---
@@ -31,11 +31,11 @@
 
 | 数据 | 存储位置 | 说明 |
 |---|---|---|
-| 设备/群组目录、最后已知状态、tombstone | SQLite `entity` | HostRuntime 是唯一写者 |
-| `stableUid -> endpointId` 发布关系 | SQLite `endpoint_publication` | 跨重启保持 Matter 动态 endpoint 编号 |
-| DUWI 云绑定（hostSequence、houseNo、LAN secret、控制模式） | SQLite `binding` | 一行一个 hostSequence |
-| Matter setup PIN | SQLite `setup_pin` | 首次生成后不再变化 |
-| Schema 迁移历史 | SQLite `schema_migration` | 启动时校验 |
+| 设备/群组目录、最后已知状态（以云端快照为准同步删除） | SQLite `t_entity` | HostRuntime 是唯一写者 |
+| `stableUid -> endpointId` 发布关系 | SQLite `t_endpoint_publication` | 跨重启保持 Matter 动态 endpoint 编号 |
+| DUWI 云绑定（hostSequence、houseNo、LAN secret、控制模式） | SQLite `t_binding` | 一行一个 hostSequence |
+| Matter setup PIN | SQLite `t_setup_pin` | 首次生成后不再变化 |
+| Schema 迁移历史 | SQLite `t_schema_migration` | 启动时校验 |
 | Matter fabric、ACL、Group Key、节点 NodeLabel 等 | Matter SDK KVS | 不在 SQLite 中，不由 StateStore 打开 |
 | `hostEpoch`、`revision`、`snapshotRevision` 等进程会话字段 | 仅内存 | **不写 SQLite**，重启后重新生成 |
 | 设备状态历史/时序数据 | 不保存 | 只保存最后已知快照，不是历史库 |
@@ -55,15 +55,20 @@
    不能冒充新鲜读数。
 2. **缺省等于不存在**：`state_json` 中未出现的成员表示“未提供/未知”，
    绝不表示 `0` 或 `false`；`"on_off": false` 与没有 `on_off` 成员语义不同。
-3. **不物理删除实体**：设备/群组从云端消失时写 `present = 0`（tombstone），
-   保留 `stable_uid`；只有显式重置流程才清空 `entity`。
-4. **endpointId 永不复用给另一个 UID**：`endpoint_publication` 的退役记录
+3. **同步清单为准，缺失即删除**：设备/群组按同步身份（LAN 设备为
+   `terminal_sequence + route_num`，群组/无 terminal 的虚拟设备为
+   `object_no`）对账；本地存在但不在云端同步清单里的记录直接从
+   `t_entity` 删除（`StateStore::DeleteEntities()`），不再保留
+   `present = 0` tombstone。`present` 列保留用于历史数据/存储兼容，
+   新同步不再写入 0。
+4. **endpointId 永不复用给另一个 UID**：`t_endpoint_publication` 的退役记录
    （`active = 0`）是 tombstone，继续占住 `endpoint_id`；只有显式的重置流程
    才会丢弃整段历史。
 5. **版本化迁移 + 迁移前备份**：不依赖 ORM 推断；每个 schema 变更都是一个
    不可修改的显式步骤，升级前生成可独立打开的备份。
 6. **单写者、批量提交、提交后再对外发事件**：实体变更先进入 dirty 集合，
-   一次 `SaveEntities()` 在一个事务中提交，提交成功后才投递实体事件。
+   一次 `SaveEntities()` 在一个事务中提交；被同步删除的实体进入 deleted 集合，
+   通过 `DeleteEntities()` 在同一刷写周期删除，提交成功后才投递实体事件。
 
 ---
 
@@ -116,13 +121,13 @@ duwiSqliteConfig:
 - `foreign_keys` 是每连接参数，不持久化在文件中；每次打开都会重新设置并校验。
   当前 schema **没有声明任何 `FOREIGN KEY`**，表间关系全部由应用层维护，
   因此也不会发生级联删除；该 pragma 是为后续演进保留的一致性开关。
-- 没有使用 `PRAGMA user_version`；版本只由 `schema_migration` 表维护。
+- 没有使用 `PRAGMA user_version`；版本只由 `t_schema_migration` 表维护。
 
 ### 2.3 线程与所有权
 
 | 阶段 | 线程 | 对数据库做什么 |
 |---|---|---|
-| 启动早期 `SetupPasscodeArguments` | 主线程（SDK 初始化前） | 打开 StateStore，读/生成 `setup_pin`，随后关闭 |
+| 启动早期 `SetupPasscodeArguments` | 主线程（SDK 初始化前） | 打开 StateStore，读/生成 `t_setup_pin`，随后关闭 |
 | 运行期 `HostRuntime` | 唯一 host worker 线程 | 打开/迁移/加载/批量写/关闭全部在此线程 |
 | Matter 线程 | Matter 线程 | 不直接访问；publication 变化经队列交给 host 线程 |
 | 本地管理 HTTP | HTTP 线程 | 只读内存状态缓存，不访问 SQLite |
@@ -134,52 +139,52 @@ duwiSqliteConfig:
 
 ## 3. Schema 总览
 
-### 3.1 表清单（schema v3）
+### 3.1 表清单（schema v4）
 
 | 表 | 作用 | 主键 | 关键唯一约束/索引 |
 |---|---|---|---|
-| `schema_migration` | 已应用的 schema 迁移历史 | `version` | — |
-| `entity` | 设备/群组目录元数据 + `state_json` 最后已知状态 | `stable_uid` | `entity_source_key_unique` |
-| `endpoint_publication` | stableUid 与 Matter endpointId 的持久映射 | `stable_uid` | `endpoint_publication_endpoint_id_unique`、`endpoint_publication_unique_id_unique` |
-| `binding` | DUWI 云绑定与 LAN 路由元数据 | `host_sequence` | 主键即唯一 |
-| `setup_pin` | 设备 Matter setup passcode | `id`（固定 1） | 主键 + `CHECK (id = 1)` |
+| `t_schema_migration` | 已应用的 schema 迁移历史 | `version` | — |
+| `t_entity` | 设备/群组目录元数据 + `state_json` 最后已知状态 | `stable_uid` | `t_entity_source_key_unique` |
+| `t_endpoint_publication` | stableUid 与 Matter endpointId 的持久映射 | `stable_uid` | `t_endpoint_publication_endpoint_id_unique`、`t_endpoint_publication_unique_id_unique` |
+| `t_binding` | DUWI 云绑定与 LAN 路由元数据 | `host_sequence` | 主键即唯一 |
+| `t_setup_pin` | 设备 Matter setup passcode | `id`（固定 1） | 主键 + `CHECK (id = 1)` |
 
-当前 v3 数据库允许存在本版本未管理的额外表（`ValidateSchema` 只检查必需的
-表/列/索引是否存在）。开发库 `db/duwi.db` 中现存的 `session_mark` 就属于
-历史遗留表，详见 10.4 节。
+当前 v4 数据库只使用 `t_` 前缀的表和唯一索引（`ValidateSchema` 只检查必需
+的表/列/索引是否存在）。v4 迁移只重命名对象，不复制数据；旧版本库在首次
+打开时自动升级并生成 `db/duwi.db.backup-v<旧版本>` 备份。
 
 ### 3.2 逻辑关系
 
 ```
-                 entity (stable_uid)
+                 t_entity (stable_uid)
                     │  stable_uid (逻辑关联，无物理 FK)
                     ▼
-        endpoint_publication (stable_uid)
+        t_endpoint_publication (stable_uid)
           endpoint_id 唯一、unique_id 唯一
 
-binding (host_sequence) ──逻辑关联── entity.host_sequence
-                 entity.sync_host_sequences（群组，逗号分隔 host sequence）
+t_binding (host_sequence) ──逻辑关联── t_entity.host_sequence
+                 t_entity.sync_host_sequences（群组，逗号分隔 host sequence）
 
-setup_pin (id = 1)
-schema_migration (version)
+t_setup_pin (id = 1)
+t_schema_migration (version)
 ```
 
 - 没有数据库级外键，删除/清理顺序由应用保证。
-- `entity` 与 `endpoint_publication` 可以分别存在：例如尚未发布的可发布性
-  不足实体只有 `entity` 行；`endpoint_publication` 行也可能在 `entity`
+- `t_entity` 与 `t_endpoint_publication` 可以分别存在：例如尚未发布的可发布性
+  不足实体只有 `t_entity` 行；`t_endpoint_publication` 行也可能在 `t_entity`
   被显式清空后成为待清理项（应用层在清空时同步处理）。
-- `binding` 与 `entity` 通过 `host_sequence` 文本关联，不是强约束。
+- `t_binding` 与 `t_entity` 通过 `host_sequence` 文本关联，不是强约束。
 
 ---
 
 ## 4. 表结构详解
 
-### 4.1 `schema_migration`
+### 4.1 `t_schema_migration`
 
 记录每个已应用的迁移步骤：
 
 ```sql
-CREATE TABLE schema_migration (
+CREATE TABLE t_schema_migration (
     version INTEGER NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
     applied_at TEXT NOT NULL
@@ -196,15 +201,19 @@ CREATE TABLE schema_migration (
 
 | version | name | 内容 |
 |---|---|---|
-| 1 | `initial` | 创建 `schema_migration`、`entity`、`endpoint_publication` 及三个唯一索引 |
+| 1 | `initial` | 创建 `schema_migration`、`entity`、`endpoint_publication` 及三个旧名唯一索引 |
 | 2 | `binding_and_routing_meta` | `entity` 增加 `host_sequence`、`sync_host_sequences`（默认 `''`）；创建 `binding` |
 | 3 | `setup_pin` | 创建 `setup_pin` |
+| 4 | `table_name_prefix` | 将 5 张表及 3 个唯一索引重命名为 `t_*`（不复制数据） |
 
-`Open()` 会校验 `schema_migration` 的内容必须是 `1..N` 连续版本、名称与内置
+最终 schema v4 的表与索引均使用 `t_` 前缀；v1–v3 步骤保留历史旧名，仅用于
+旧库升级路径。
+
+`Open()` 会校验 `t_schema_migration` 的内容必须是 `1..N` 连续版本、名称与内置
 步骤逐一匹配、且最大版本不超过二进制支持的 `kSchemaVersion`；空表、缺行、
 改名、未知版本都按 `kSchemaError` 拒绝打开。
 
-### 4.2 `entity`
+### 4.2 `t_entity`
 
 每个设备或群组一行，保存身份、源键、展示信息、可用性、LAN 路由信息以及
 规范化的最后已知状态。身份、源键、目录与生命周期等元数据保持关系列；
@@ -221,7 +230,7 @@ CREATE TABLE schema_migration (
 | `terminal_sequence` | TEXT | `sourceKey.terminalSequence` | 设备所属 terminal；群组不使用 |
 | `route_num` | INTEGER，`CHECK BETWEEN 0 AND 4294967295` | `sourceKey.routeNum` | 路由号，`uint32`；群组不使用 |
 | `object_no` | TEXT | `sourceKey.objectNo` | 设备为 DeviceNo，群组为群组编号 |
-| `present` | INTEGER，`CHECK IN (0,1)` | `record.present` | 1=当前存在；0=tombstone（已从权威清单消失） |
+| `present` | INTEGER，`CHECK IN (0,1)` | `record.present` | 1=当前存在；0=历史 tombstone（新同步按“缺失即删除”直接删除行，不再产生新的 0） |
 | `name` | TEXT | `record.name` | 实体展示名 |
 | `profile_id` | INTEGER，`CHECK BETWEEN 0 AND 65535` | `record.profile` | 能力 profile 枚举，`StateStore` 校验为 0..27（见 5.1） |
 | `profile_revision` | INTEGER，`CHECK BETWEEN 0 AND 4294967295` | `record.profileRevision` | profile 版本号 |
@@ -240,7 +249,7 @@ CREATE TABLE schema_migration (
 
 ```sql
 CREATE UNIQUE INDEX entity_source_key_unique
-    ON entity (source_kind, house_no, terminal_sequence, route_num, object_no);
+    ON t_entity (source_kind, house_no, terminal_sequence, route_num, object_no);
 ```
 
 含义：同一实体源（同类型、房屋、terminal、route、对象号）只允许一行；
@@ -249,7 +258,7 @@ CREATE UNIQUE INDEX entity_source_key_unique
 
 #### 4.2.2 状态存储：`state_version` 与 `state_json`
 
-`entity` 不再为每个状态属性建列。`EntityState` 作为整体序列化为**规范、紧凑的
+`t_entity` 不再为每个状态属性建列。`EntityState` 作为整体序列化为**规范、紧凑的
 JSON 对象**存入 `state_json`；`state_version` 标识编码版本（当前写 1，读取只
 接受 1，其他值按 `kCorruptData` 拒绝）。JSON 对象中**成员缺省 = 字段不存在**，
 不写 `null`，也不用 `0`/`false` 填充；无任何状态时存 `{}`。成员按固定顺序输出，
@@ -315,13 +324,13 @@ JSON 编解码与校验约定（实现于 `StateStore.cpp`，使用 SDK 无关�
   `EntityCatalog`，由目录重新分配会话值；`revision` 不能跨 `hostEpoch` 比较。
 - 同理，`snapshotRevision` 只存在内存中。
 
-### 4.3 `endpoint_publication`
+### 4.3 `t_endpoint_publication`
 
 保存 Matter 动态 endpoint 的持久发布关系：一个 `stable_uid` 一行，记录其
 永久 `endpoint_id`、对应 Matter `UniqueID`、profile 元数据和墓碑标记。
 
 ```sql
-CREATE TABLE endpoint_publication (
+CREATE TABLE t_endpoint_publication (
     stable_uid BLOB NOT NULL PRIMARY KEY
         CHECK (typeof(stable_uid) = 'blob' AND length(stable_uid) = 16),
     endpoint_id INTEGER NOT NULL CHECK (endpoint_id BETWEEN 3 AND 65534),
@@ -332,10 +341,10 @@ CREATE TABLE endpoint_publication (
     active INTEGER NOT NULL CHECK (active IN (0, 1))
 );
 
-CREATE UNIQUE INDEX endpoint_publication_endpoint_id_unique
-    ON endpoint_publication (endpoint_id);
-CREATE UNIQUE INDEX endpoint_publication_unique_id_unique
-    ON endpoint_publication (unique_id);
+CREATE UNIQUE INDEX t_endpoint_publication_endpoint_id_unique
+    ON t_endpoint_publication (endpoint_id);
+CREATE UNIQUE INDEX t_endpoint_publication_unique_id_unique
+    ON t_endpoint_publication (unique_id);
 ```
 
 | 列 | 类型/约束 | C++ 字段 | 说明 |
@@ -363,12 +372,12 @@ CREATE UNIQUE INDEX endpoint_publication_unique_id_unique
 - **唯一的重置入口**：`ResetForFactoryReset()` 才删除全部发布行并允许
   `endpoint_id` 重新分配；正常删除/退役流程不得调用。
 
-### 4.4 `binding`
+### 4.4 `t_binding`
 
 DUWI 云绑定信息（schema v2 引入），一行对应一个 `host_sequence`：
 
 ```sql
-CREATE TABLE binding (
+CREATE TABLE t_binding (
     host_sequence TEXT NOT NULL PRIMARY KEY,
     short_code TEXT NOT NULL,
     house_no TEXT NOT NULL,
@@ -405,12 +414,12 @@ CREATE TABLE binding (
   模式为空或非法值回退为 `auto`；存在 `lan_secret_key` 时，允许在云登录前
   启动 LAN 监听。
 
-### 4.5 `setup_pin`
+### 4.5 `t_setup_pin`
 
-Matter setup passcode，固定单行（schema v3 引入）：
+Matter setup passcode，固定单行（schema v3 引入，v4 重命名为 `t_setup_pin`）：
 
 ```sql
-CREATE TABLE setup_pin (
+CREATE TABLE t_setup_pin (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
     passcode INTEGER NOT NULL CHECK (passcode BETWEEN 1 AND 99999998)
 );
@@ -429,23 +438,23 @@ CREATE TABLE setup_pin (
   StateStore：查到就复用，查不到则用 CSPRNG 生成合法 PIN 并写入，然后通过
   `--passcode` 注入 SDK 参数。
 - 命令行显式给出 `--passcode` / `--spake2p-verifier-base64` 时，数据库中的
-  `setup_pin` 保持不变。
-- 显式重置（`ResetForFactoryReset()`）**不删除** `setup_pin`，因为它是设备
-  身份的一部分（类似印刷的二维码）；`schema_migration` 同样保留。
+  `t_setup_pin` 保持不变。
+- 显式重置（`ResetForFactoryReset()`）**不删除** `t_setup_pin`，因为它是设备
+  身份的一部分（类似印刷的二维码）；`t_schema_migration` 同样保留。
 
 ### 4.6 表间操作汇总（StateStore API）
 
 | API | 表 | 事务行为 |
 |---|---|---|
-| `SaveEntity` / `SaveEntities` | `entity` | 预校验所有记录；无外部事务时整批 `BEGIN IMMEDIATE ... COMMIT`，任一失败整批回滚；若调用方已 `BeginTransaction()` 则加入该事务 |
-| `LoadEntity` / `LoadEntities` / `LoadEntityBySourceKey` / `CountEntities` | `entity` | 只读；`LoadEntities` 按 `stable_uid ASC`；`LoadEntityBySourceKey` 走唯一索引 |
-| `SaveEndpointPublication` / `SaveEndpointPublications` | `endpoint_publication` | 与实体写入相同的整批事务/外部事务规则，并额外检查 endpointId 不可变 |
-| `SetEndpointPublicationActive` | `endpoint_publication` | 只更新 `active`；无行返回 `kNotFound` |
-| `LoadEndpointPublication(s)` | `endpoint_publication` | 只读；全部按 `endpoint_id ASC`，包含退役行 |
-| `SaveBinding` / `LoadBinding` / `UpdateBindingHostControlMode` / `DeleteAllBindings` | `binding` | 各自在独立事务中执行（调用方显式事务内则加入） |
-| `SaveSetupPin` / `LoadSetupPin` | `setup_pin` | 单行读写；写入为 create-once 普通 INSERT |
+| `SaveEntity` / `SaveEntities` | `t_entity` | 预校验所有记录；无外部事务时整批 `BEGIN IMMEDIATE ... COMMIT`，任一失败整批回滚；若调用方已 `BeginTransaction()` 则加入该事务 |
+| `LoadEntity` / `LoadEntities` / `LoadEntityBySourceKey` / `CountEntities` | `t_entity` | 只读；`LoadEntities` 按 `stable_uid ASC`；`LoadEntityBySourceKey` 走唯一索引 |
+| `SaveEndpointPublication` / `SaveEndpointPublications` | `t_endpoint_publication` | 与实体写入相同的整批事务/外部事务规则，并额外检查 endpointId 不可变 |
+| `SetEndpointPublicationActive` | `t_endpoint_publication` | 只更新 `active`；无行返回 `kNotFound` |
+| `LoadEndpointPublication(s)` | `t_endpoint_publication` | 只读；全部按 `endpoint_id ASC`，包含退役行 |
+| `SaveBinding` / `LoadBinding` / `UpdateBindingHostControlMode` / `DeleteAllBindings` | `t_binding` | 各自在独立事务中执行（调用方显式事务内则加入） |
+| `SaveSetupPin` / `LoadSetupPin` | `t_setup_pin` | 单行读写；写入为 create-once 普通 INSERT |
 | `BeginTransaction` / `CommitTransaction` / `RollbackTransaction` | 任意 | 显式 `BEGIN IMMEDIATE`；已有事务时再次 Begin 返回 `kTransactionError` |
-| `ResetForFactoryReset` | `entity`、`endpoint_publication` | 同一事务内 `DELETE` 两表；不动 `binding`、`setup_pin`、`schema_migration` |
+| `ResetForFactoryReset` | `t_entity`、`t_endpoint_publication` | 同一事务内 `DELETE` 两表；不动 `t_binding`、`t_setup_pin`、`t_schema_migration` |
 
 读取行为补充：
 
@@ -504,19 +513,19 @@ CREATE TABLE setup_pin (
 
 | 枚举 | 存储位置 | 取值 |
 |---|---|---|
-| `OnlineState` | `entity.online` | 0 unknown、1 offline、2 online |
-| `Availability` | `entity.availability` | 0 stale、1 fresh |
-| `WindowMotion` | `entity.state_json.window_motion` | 0 closing、1 opening、2 stopped |
-| `HvacMode` | `entity.state_json.hvac_mode` | 0 off、1 heat、2 cool、3 auto、4 dry |
-| `VentilationMode` | `entity.state_json.ventilation_mode` | 0 manual、1 auto、2 exhaust、3 indoor-loop |
-| `AirQualityLevel` | `entity.state_json.air_quality` | 0 unknown、1 excellent、2 good、3 fair、4 inferior、5 poor |
+| `OnlineState` | `t_entity.online` | 0 unknown、1 offline、2 online |
+| `Availability` | `t_entity.availability` | 0 stale、1 fresh |
+| `WindowMotion` | `t_entity.state_json.window_motion` | 0 closing、1 opening、2 stopped |
+| `HvacMode` | `t_entity.state_json.hvac_mode` | 0 off、1 heat、2 cool、3 auto、4 dry |
+| `VentilationMode` | `t_entity.state_json.ventilation_mode` | 0 manual、1 auto、2 exhaust、3 indoor-loop |
+| `AirQualityLevel` | `t_entity.state_json.air_quality` | 0 unknown、1 excellent、2 good、3 fair、4 inferior、5 poor |
 
 ### 5.3 UID 与编码
 
 - `stable_uid` 一律以 16 字节 BLOB 存储，不存文本；`LoadEntities` 的
   `ORDER BY stable_uid ASC` 即按 16 字节无符号 BLOB 的字节序。
 - Matter `UniqueID` 是 `stable_uid` 的 32 位大写十六进制文本
-  （`ToUniqueId`），独立存于 `endpoint_publication.unique_id` 并受唯一索引
+  （`ToUniqueId`），独立存于 `t_endpoint_publication.unique_id` 并受唯一索引
   约束；解析回 UID 使用 `StableUidFromUniqueId`。
 - 群组 `sync_host_sequences` 用逗号分隔在单列中，不做规范化子表；空串表示
   空列表，读回时跳过空段。
@@ -540,11 +549,12 @@ CREATE TABLE setup_pin (
 2. **HostRuntime 初始化**（host worker 线程）：
    - 生成新的 `hostEpoch`；
    - 创建 `StateStore` 并 `Open()`：配置 WAL/外键、执行/校验迁移；
-   - `LoadEntities()` 加载全部实体（含 `present=0` tombstone 和未发布记录）；
+   - `LoadEntities()` 加载全部实体（含历史 `present=0` 行和未发布记录）；
    - 把加载记录 `availability` 强制改为 `stale`、清空 `hostEpoch`、
      `revision=0`；可发布（`IsStatePublishable`）的记录加入新的
      `EntityCatalog`（由目录重新赋予会话版 `hostEpoch`/`revision`）；
-     tombstone 通过 `SetPresent(false)` 保留；不可发布记录留在 `pending`；
+     历史 tombstone 下次成功同步时若不在云端清单中会被直接删除；
+     不可发布记录留在 `pending`；
    - `LoadBindingLocked()` 读取当前 hostSequence 的绑定；有持久化 LAN secret
      时可提前启动 LAN 监听。
 3. **endpoint 发布恢复**：
@@ -586,7 +596,7 @@ BridgeEndpointManager (Matter 线程)
              -> HostBridge 队列
                 -> host worker 线程 FlushPublicationQueue()
                    -> HostRuntime::SaveEndpointPublication / SetEndpointPublicationActive
-                      -> SQLite endpoint_publication
+                      -> SQLite t_endpoint_publication
 ```
 
 - 只有 Matter endpoint 操作完全成功后才会记入 journal；失败的 `AddDevice`
@@ -609,11 +619,11 @@ BridgeEndpointManager (Matter 线程)
 - MQTT 设置控制模式时调用 `UpdateBindingHostControlMode()` 持久化
   `host_control_mode`；失败只作为 warning 上报，不改变运行期路由状态。
 - `terminal_unbind` / `terminal_clear` 触发 `ClearHostEntities(true)`：删除
-  `entity`、`endpoint_publication` 和全部 `binding`。随后应用层清空
+  `t_entity`、`t_endpoint_publication` 和全部 `t_binding`。随后应用层清空
   profile 缓存/发布队列、重置 endpoint 分配器并重置 Matter fabric。
 - `device_clear`（route=1）**不触碰数据库**：它只解绑 Matter 控制器
-  （`MatterAdmin::FactoryReset()` 清 fabric/ACL），entity/endpoint_publication/
-  binding 与已发布 endpoint 全部保留，重新配网后设备立即可见。
+  （`MatterAdmin::FactoryReset()` 清 fabric/ACL），t_entity/t_endpoint_publication/
+  t_binding 与已发布 endpoint 全部保留，重新配网后设备立即可见。
 - 注意区分本地管理 HTTP 的“Matter factory reset”：它只清 SDK fabric/配置，
   **不删除** SQLite 中的实体、发布行或绑定（见 `HostBridge.h` 注释）。
 
@@ -652,7 +662,7 @@ BridgeEndpointManager (Matter 线程)
   校验失败不执行任何 SQL（无外部事务时不开启事务；若处于调用方的显式事务
   中，是否回滚由调用方决定）；执行中 SQLite 约束失败则整批回滚。
 - `ResetForFactoryReset()` 的两次 `DELETE` 在同一事务内，要么都生效要么都
-  回滚；`setup_pin`/`schema_migration` 不受影响。
+  回滚；`t_setup_pin`/`t_schema_migration` 不受影响。
 
 ### 7.2 并发与重入约定
 
@@ -681,10 +691,10 @@ Open(path)
   │    ├─ PRAGMA journal_mode = WAL（必须返回 wal）
   │    └─ 回读校验 WAL=on, foreign_keys=on
   ├─ MigrateSchema()
-  │    ├─ 无 schema_migration 表：
+  │    ├─ 无 schema_migration / t_schema_migration 表：
   │    │    └─ 库中已有任何非 sqlite_* 对象 -> kSchemaError（拒绝改写）
   │    │       （全新空库则 version=0）
-  │    ├─ 有 schema_migration 表：
+  │    ├─ 有迁移表（旧版 schema_migration 或新版 t_schema_migration）：
   │    │    └─ ReadAppliedSchemaMigrations()
   │    │         必须 1..N 连续、名称匹配内置步骤、最新 <= kSchemaVersion
   │    ├─ version == kSchemaVersion：跳过迁移与备份
@@ -692,8 +702,8 @@ Open(path)
   │    │    ├─ ValidateSchemaAtVersion(version)（先确认库真的匹配声称版本）
   │    │    └─ CreateMigrationBackup(version)
   │    ├─ BEGIN IMMEDIATE
-  │    │    ├─ 按顺序执行每个缺失步骤 SQL
-  │    │    ├─ 插入 schema_migration(version, name, applied_at)
+  │    │    ├─ 按顺序执行每个缺失步骤 SQL（v4 步骤包含对象重命名）
+  │    │    ├─ 插入对应迁移表(version, name, applied_at)（v4 写入 t_schema_migration）
   │    │    ├─ 事务内 ValidateSchemaAtVersion(kSchemaVersion)
   │    │    └─ COMMIT（任何错误 -> ROLLBACK）
   └─ ValidateSchema()（当前版本再次校验）
@@ -704,28 +714,30 @@ Open(path)
 
 `ValidateSchemaAtVersion(version)` 会：
 
-1. 重新读取 `schema_migration` 并确认连续/名称/最新版本等于期望版本；
+1. 重新读取迁移历史表并确认连续/名称/最新版本等于期望版本（v1–v3 读
+   `schema_migration`，v4 起读 `t_schema_migration`）；
 2. 用真实的 `SELECT <columns> FROM <table> LIMIT 0` 探测必需表与列：
-   - `entity` 的列按版本裁剪（v1 不含 v2 新增的两列）；
-   - `endpoint_publication` 全部列；
-   - v2 起探测 `binding`；v3 起探测 `setup_pin`；
-3. 检查三个必需唯一索引名称存在：
-   `entity_source_key_unique`、`endpoint_publication_endpoint_id_unique`、
-   `endpoint_publication_unique_id_unique`。
+   - 表名按版本选择：v1–v3 使用旧名，v4 使用 `t_` 前缀；
+   - 实体列按版本裁剪（v1 不含 v2 新增的两列）；
+   - v2 起探测 binding 表；v3 起探测 setup PIN 表；
+3. 检查三个必需唯一索引名称存在：v1–v3 检查旧索引名，v4 检查
+   `t_entity_source_key_unique`、`t_endpoint_publication_endpoint_id_unique`、
+   `t_endpoint_publication_unique_id_unique`。
 
 校验在迁移事务提交前执行一次，保证坏步骤不会提交；失败后数据库停留在旧
 版本，连接关闭。
 
 ### 8.3 迁移前备份
 
-- 路径规则：`<databasePath>.backup-v<fromVersion>`，例如 v2 -> v3 升级会生成
-  `db/duwi.db.backup-v2`（开发库中现有该文件）。
+- 路径规则：`<databasePath>.backup-v<fromVersion>`，例如 v3 -> v4 升级会生成
+  `db/duwi.db.backup-v3`。
 - 生成步骤：
   1. 在 `backupPath + ".tmp"` 创建目标库；
   2. 用 `sqlite3_backup` 把 `main` 全量复制到临时文件（含 WAL 中已提交内容，
      备份文件自包含）；
   3. 以读写方式重新打开临时备份，执行 `PRAGMA integrity_check` 必须返回
-     `ok`，并查询 `MAX(version) FROM schema_migration` 必须等于迁移前版本；
+     `ok`，并查询迁移历史表的 `MAX(version)`（v1–v3 为 `schema_migration`，
+     v4+ 为 `t_schema_migration`）必须等于迁移前版本；
   4. `chmod 0600`、对临时文件 `fsync`、`rename` 到最终路径、对父目录 `fsync`；
   5. 记录到 `LastMigrationBackupPath()`。
 - 备份失败会阻止迁移（返回 `kBackupFailed`），原库保持旧版本。
@@ -735,15 +747,14 @@ Open(path)
 
 ### 8.4 新增迁移的约定
 
-新增 schema 变更（例如 v4）时：
+新增 schema 变更（例如 v5）时：
 
-1. 在 `kSchemaMigrationSteps` 追加不可变步骤 `{4, "<name>", "<SQL>"}`；
+1. 在 `kSchemaMigrationSteps` 追加不可变步骤 `{5, "<name>", "<SQL>"}`；
 2. 同步提升 `StateStore::kSchemaVersion`；
 3. 若新表/列/索引需要启动校验，扩展 `ValidateSchemaAtVersion()` 的探测 SQL
    和必需索引列表（新增索引名要加入校验）；
-4. 已发布版本的旧步骤 SQL 不得修改，保证历史库升级路径一致；当前项目尚未
-   发布，`entity` 的 `state_json` 布局已直接合入 v1 `initial` 步骤，不再保留
-   旧的宽表状态列；
+4. 已发布版本的旧步骤 SQL 不得修改，保证历史库升级路径一致；v4
+   `table_name_prefix` 只做对象重命名，不复制数据；
 5. 在 `tests/test_state_store.cpp` 增加“旧版本构造 -> 打开 -> 校验升级/备份/
    幂等/失败回滚”的用例。
 
@@ -764,7 +775,7 @@ Open(path)
 | `kAlreadyOpen` | 重复 `Open()` |
 | `kOpenFailed` | 文件无法打开、WAL/外键无法生效 |
 | `kSchemaError` | 非 SQLite 文件、非空无迁移表、未知/不连续迁移历史、schema 缺表缺列缺索引 |
-| `kInvalidArgument` | 空路径、非法实体/发布参数、尝试修改已有 `endpoint_id`、非法 binding 模式/PIN 范围 |
+| `kInvalidArgument` | 空路径、非法实体/发布参数、尝试修改已有 `endpoint_id`、非法 t_binding 模式/PIN 范围 |
 | `kNotFound` | `LoadEntity`/`LoadEndpointPublication`/`LoadBinding`/`LoadSetupPin` 无对应行 |
 | `kConstraintViolation` | SQLite 约束错误：源键冲突、endpointId/uniqueId 冲突、重复写 setup PIN |
 | `kTransactionError` | 嵌套 Begin、无活动事务 Commit/Rollback、publication 调用重入 |
@@ -790,8 +801,8 @@ SQLite 结果码归类（`ClassifySqliteResult`）：`SQLITE_CONSTRAINT` ->
 
 数据库中有两类未加密内容：
 
-- `binding.lan_secret_key`：LAN UDP 通信密钥；
-- `setup_pin.passcode`：Matter 配对 PIN。
+- `t_binding.lan_secret_key`：LAN UDP 通信密钥；
+- `t_setup_pin.passcode`：Matter 配对 PIN。
 
 因此部署时应将数据库文件及 `-wal`/`-shm` 限制为服务账号可读（建议
 `0600`/目录 `0700`），并同样保护 `.backup-v*` 备份文件（迁移备份写完后
@@ -812,17 +823,17 @@ SQLite 结果码归类（`ClassifySqliteResult`）：`SQLITE_CONSTRAINT` ->
 
 ```sql
 -- 当前迁移版本与历史
-SELECT version, name, applied_at FROM schema_migration ORDER BY version;
+SELECT version, name, applied_at FROM t_schema_migration ORDER BY version;
 
--- 实体数量与 tombstone / 未发布统计
+-- 实体数量与 stale / 历史 tombstone 统计（历史存量数据）
 SELECT count(*) AS total,
        sum(present = 0) AS tombstones,
        sum(availability = 0) AS stale
-FROM entity;
+FROM t_entity;
 
 -- 实体与发布关系对照
 SELECT count(*) AS entities_without_publication
-FROM entity e LEFT JOIN endpoint_publication p USING (stable_uid)
+FROM t_entity e LEFT JOIN t_endpoint_publication p USING (stable_uid)
 WHERE p.stable_uid IS NULL;
 
 -- endpoint 使用范围与墓碑数量
@@ -830,14 +841,14 @@ SELECT count(*) AS total,
        sum(active = 0) AS retired,
        min(endpoint_id) AS min_ep,
        max(endpoint_id) AS max_ep
-FROM endpoint_publication;
+FROM t_endpoint_publication;
 
 -- 绑定与控制模式
 SELECT host_sequence, short_code, house_no, host_control_mode, create_time, update_time
-FROM binding;
+FROM t_binding;
 
 -- setup PIN
-SELECT passcode FROM setup_pin WHERE id = 1;
+SELECT passcode FROM t_setup_pin WHERE id = 1;
 ```
 
 直接使用 `sqlite3` 或脚本读写数据库前，必须确保桥接器已停止，避免与唯一
@@ -845,13 +856,14 @@ SELECT passcode FROM setup_pin WHERE id = 1;
 
 ### 10.4 开发库现状与遗留表
 
-对当前仓库中的开发库 `db/duwi.db`（schema v3）核对时的结果（样例数据，会随
-运行变化，不属于 schema 契约）：
+对当前仓库中的开发库 `db/duwi.db` 核对时的结果（样例数据，会随运行变化，
+不属于 schema 契约）：
 
-- `schema_migration`：版本 1/2/3 均已应用；
-- `entity`：162 行，使用新的 `state_version` + `state_json` 布局（每行
-  `state_version = 1`）；`endpoint_publication`：138 行（`endpoint_id` 3..140，
-  全部 `active=1`）；`binding`：1 行；`setup_pin`：1 行；
+- v4 启动时会将旧 v3 库的表和索引重命名为 `t_*` 并记录 `table_name_prefix`；
+- `t_schema_migration`：版本 1/2/3/4 均已应用；
+- `t_entity`：与云端同步清单一致的 10 行（`present=1`）；`t_binding`：1 行；
+  `t_setup_pin`：1 行；`t_endpoint_publication` 包含活跃发布行及保留
+  `endpoint_id` 的 `active=0` 退役行；
 - **额外存在 `session_mark` 表**：
 
   ```sql
@@ -862,7 +874,7 @@ SELECT passcode FROM setup_pin WHERE id = 1;
   );
   ```
 
-  该表不在 StateStore 的 v1..v3 迁移 DDL 中，当前源码既不创建也不读写它，
+  该表不在 StateStore 的迁移 DDL 中，当前源码既不创建也不读写它，
   `ValidateSchemaAtVersion()` 也不校验它（校验只要求必需对象存在，允许额外
   表）。设计上 `hostEpoch`/`snapshotRevision` 属于进程会话、**不持久化**；
   因此该表属于历史遗留/实验残留，不应作为数据源依赖，后续可清理或在一次
@@ -876,7 +888,7 @@ SELECT passcode FROM setup_pin WHERE id = 1;
   需要 SQL 过滤时可用 SQLite JSON 函数按需查询（应用读写路径不依赖 JSON1）。
 - **无状态历史**：只存最后已知值；断网重启后的值一律视为 `stale`，不能用于
   冒充新鲜测量。
-- **群组 host 列表反规范化**：`entity.sync_host_sequences` 用逗号字符串存储，
+- **群组 host 列表反规范化**：`t_entity.sync_host_sequences` 用逗号字符串存储，
   不是设计稿中提过的 `group_host` 子表；当前约定成员 host sequence 不含
   分隔符，且查询时按完整字符串拆分。
 - **无物理外键/级联**：清理、发布、绑定的一致性由 HostRuntime/HostBridge

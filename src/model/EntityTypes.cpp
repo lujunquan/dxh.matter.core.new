@@ -241,6 +241,24 @@ bool operator==(const SourceKey & left, const SourceKey & right)
         left.routeNum == right.routeNum && left.objectNo == right.objectNo;
 }
 
+bool SameEntityIdentity(const SourceKey & left, const SourceKey & right)
+{
+    if (left.kind != right.kind)
+    {
+        return false;
+    }
+    if (left.kind == EntityKind::kDevice && !left.terminalSequence.empty() && !right.terminalSequence.empty())
+    {
+        return left.houseNo == right.houseNo && left.terminalSequence == right.terminalSequence &&
+            left.routeNum == right.routeNum;
+    }
+    if (left.terminalSequence.empty() != right.terminalSequence.empty())
+    {
+        return false;
+    }
+    return left.houseNo == right.houseNo && left.objectNo == right.objectNo;
+}
+
 bool operator==(const HsvColor & left, const HsvColor & right)
 {
     return left.hueDegrees == right.hueDegrees && left.saturationPercent == right.saturationPercent;

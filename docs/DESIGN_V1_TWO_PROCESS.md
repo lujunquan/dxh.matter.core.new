@@ -836,18 +836,18 @@ delegate 返回什么都会给控制器 Success；OnOff 也有“当前值已等
 ### 6.1 hostd 的 SQLite
 
 保留现有数据库文件、WAL、单写者约束和云绑定数据。逻辑模型从
-`t_hapdevice` / `t_hapdevicegroup` 改为中性的 `entity`：
+`t_hapdevice` / `t_hapdevicegroup` 改为中性的 `t_entity`：
 
-* `entity`：`stableUid` 主键、`datasetEpoch`、kind、源键各列、name、源
+* `t_entity`：`stableUid` 主键、`datasetEpoch`、kind、源键各列、name、源
   type/subtype、`profileId`、`profileRevision`、`online`、最近一次被接受
   的云 `Value`/规范化状态、时间戳、tombstone 字段。对设备源键和群组源键
   分别建唯一索引，避免现在“查询用三元组、清理只比 DeviceNo”的不一致。
 * `group_host`：群组与 `syncHostSequences` 的规范化关联；群组 LAN 命令
   需要逐 host 下发，不能继续把逗号字符串当唯一来源。
-* `binding`：保留 hostSequence 对应的 houseNo、LAN secret、HostControlMode
+* `t_binding`：保留 hostSequence 对应的 houseNo、LAN secret、HostControlMode
   等；HAP 的 `PinNo` 不再产生，也不再暴露。是否保留旧列只影响迁移，
   不应成为运行时依赖。
-* `schema_migration`：明确版本与升级脚本。现有 AutoMigrate 可以保留在
+* `t_schema_migration`：明确版本与升级脚本。现有 AutoMigrate 可以保留在
   开发模式，但生产升级必须是版本化、可回滚的迁移，不依赖 GORM 推断。
 
 `hostSessionId` 和流内 `revision/seq` 属于 hostd 进程会话，不写 SQLite；

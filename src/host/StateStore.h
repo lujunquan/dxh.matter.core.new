@@ -7,24 +7,29 @@
  * section 6.1). SDK-independent: only the sqlite3 C API is used.
  *
  * Scope: complete EntityRecord rows plus the durable endpoint publication
- * table (stableUid -> endpointId). Schema version 3 has:
- *   schema_migration      version, name, applied_at (one row per applied step)
- *   entity                one row per EntityRecord; metadata stays relational
- *                         and EntityState is stored as canonical JSON in
- *                         state_json (state_version identifies its encoding;
- *                         an absent JSON member means the optional field is
- *                         absent, never 0)
- *   endpoint_publication  stableUid, endpointId, uniqueId, profile,
- *                         profileRevision, configurationVersion, active
- *   binding               DUWI cloud binding rows (schema v2)
- *   setup_pin             the device Matter setup passcode (schema v3)
+ * table (stableUid -> endpointId). Schema version 4 has:
+ *   t_schema_migration      version, name, applied_at (one row per applied
+ *                           step; named schema_migration before v4)
+ *   t_entity                one row per EntityRecord; metadata stays relational
+ *                           and EntityState is stored as canonical JSON in
+ *                           state_json (state_version identifies its encoding;
+ *                           an absent JSON member means the optional field is
+ *                           absent, never 0)
+ *   t_endpoint_publication  stableUid, endpointId, uniqueId, profile,
+ *                           profileRevision, configurationVersion, active
+ *   t_binding               DUWI cloud binding rows (schema v2)
+ *   t_setup_pin             the device Matter setup passcode (schema v3; t_ prefix v4)
+ *
+ * Schema v4 only adds the `t_` prefix to every table and unique index; the
+ * v1/v2/v3 steps keep their historical names so existing databases migrate
+ * in place by renaming objects.
  *
  * Migration is versioned. Open() applies every missing step in one
  * BEGIN IMMEDIATE transaction, and only upgrades an existing database after
  * writing a consistent SQLite backup (see MigrationBackupPath()). A failed
  * migration rolls the transaction back, leaves the original database at its
  * old version and keeps the backup for manual recovery. A database already at
- * kSchemaVersion is neither migrated nor backed up again. schema_migration
+ * kSchemaVersion is neither migrated nor backed up again. t_schema_migration
  * must contain exactly one contiguous row per version (validated on Open).
  *
  * Session fields (hostEpoch / revision):
@@ -107,7 +112,7 @@ struct StoredEndpointPublication
     bool active                   = true;
 };
 
-/// The DUWI cloud binding row (schema v2 `binding` table; Go baseline
+/// The DUWI cloud binding row (schema v4 `t_binding` table; Go baseline
 /// t_binding minimal subset): one row per hostSequence.  `hostControlMode`
 /// is "" (unset, treated as auto), "auto" or "lan".
 struct StoredBinding
@@ -124,7 +129,7 @@ struct StoredBinding
 class StateStore
 {
 public:
-    static constexpr int kSchemaVersion            = 3;
+    static constexpr int kSchemaVersion            = 4;
     static constexpr int kEntityStateSchemaVersion = 1;
     static constexpr uint16_t kMinEndpointId       = 3;
     static constexpr uint16_t kMaxEndpointId       = 0xFFFE;
@@ -141,7 +146,8 @@ public:
     ///
     /// Returns kAlreadyOpen when already open, kOpenFailed when the file or
     /// a pragma cannot be set, kSchemaError for an unrecognised/newer schema
-    /// or a non-empty database without our schema_migration table. On any
+    /// or a non-empty database without our schema_migration/t_schema_migration
+    /// table. On any
     /// failure the store stays closed. `:memory:` is not supported because
     /// WAL cannot be enabled for it.
     StateStoreStatus Open(const std::string & path);
@@ -175,6 +181,11 @@ public:
     /// caller already called BeginTransaction(), statements join that
     /// transaction and the caller must RollbackTransaction() on failure.
     StateStoreStatus SaveEntities(const std::vector<model::EntityRecord> & records);
+
+    /// Deletes one entity row (used when a synced entity disappears from the
+    /// cloud snapshot).  Missing rows are not an error.
+    StateStoreStatus DeleteEntity(const model::StableUid & stableUid);
+    StateStoreStatus DeleteEntities(const std::vector<model::StableUid> & stableUids);
 
     /// Loads one record. Returns kNotFound when the stableUid has no row.
     /// `out` is reset on every non-kOk result. Loaded records have
@@ -274,7 +285,7 @@ public:
     /// transaction and thereby discards the endpointId history.
     /// Only legal for an explicit Matter factory reset where every controller
     /// has forgotten the node; never use it for normal delete/retire flows.
-    /// The setup_pin row is device identity and is NOT deleted.
+    /// The t_setup_pin row is device identity and is NOT deleted.
     StateStoreStatus ResetForFactoryReset();
 
     // --- migration backup ---------------------------------------------------------

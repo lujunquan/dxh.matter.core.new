@@ -16,7 +16,7 @@
  *     present and the entity event sink are unchanged (no catalog mutation);
  *   - builder errors -> kUnsupported (unsupported profile/action) or kRejected
  *     (missing field, out of range, invalid value); no HTTP request is made;
- *   - unknown stableUid, pending record, tombstone and not-initialized runtime
+ *   - unknown/deleted stableUid, pending record and not-initialized runtime
  *     are distinct statuses; no HTTP request is made in those cases;
  *   - CloudApi business error -> kRejected (cloudError.kind==kApi + code),
  *     transport and protocol errors -> kIndeterminate; state/revision/events
@@ -428,30 +428,27 @@ void TestUnknownPendingTombstoneAndNotInitialized()
         CHECK(!unknownResult.requestId.empty());
         CHECK_EQ_INT(world.env.cloud.deviceCommandCalls, 0);
 
-        // A tombstoned record must not be a command target.
+        // A record deleted by sync is no longer a command target (kUnknownUid).
         const std::optional<EntityRecord> lampBefore = world.Lamp();
         CHECK(lampBefore.has_value());
         if (!lampBefore)
         {
             return;
         }
-        const StableUid lampUid      = lampBefore->stableUid;
-        world.env.cloud.devices.body = DevicesBody({ world.dimmer, world.color, world.sensor });
+        const EntityRecord deletedLamp = *lampBefore;
+        world.env.cloud.devices.body   = DevicesBody({ world.dimmer, world.color, world.sensor });
         CHECK(world.runtime->SynchronizeOnce().ok());
-        const std::optional<EntityRecord> gone = world.Lamp();
-        CHECK(gone.has_value());
-        CHECK(gone && gone->stableUid == lampUid);
-        CHECK(gone && !gone->present);
+        CHECK(!world.Lamp().has_value());
         DeviceCommandRequest lampRequest;
         lampRequest.onOff = true;
-        const HostCommandResult tombstoneResult =
-            world.runtime->ExecuteCommand(MakeCommandRequest(*gone, lampRequest, "req-tombstone"));
-        CHECK(tombstoneResult.status == HostCommandStatus::kNotPresent);
-        CHECK(!tombstoneResult.ok());
+        const HostCommandResult deletedResult =
+            world.runtime->ExecuteCommand(MakeCommandRequest(deletedLamp, lampRequest, "req-deleted"));
+        CHECK(deletedResult.status == HostCommandStatus::kUnknownUid);
+        CHECK(!deletedResult.ok());
         CHECK_EQ_INT(world.env.cloud.deviceCommandCalls, 0);
     }
 
-    // Pending (not in the catalog) is distinct from unknown and tombstone.
+    // Pending (not in the catalog) is distinct from unknown and deleted.
     {
         TestEnv env;
         DeviceSpec pending;

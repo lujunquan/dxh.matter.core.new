@@ -184,6 +184,29 @@ CREATE TABLE setup_pin (
 );
 )SQL";
 
+// Schema version 4: all business and schema tables carry a t_ prefix.  The
+// unique index names follow the same convention.  The migration only renames
+// existing objects, so no row is copied or lost.
+constexpr const char * kTablePrefixSchemaSql = R"SQL(
+ALTER TABLE schema_migration RENAME TO t_schema_migration;
+
+ALTER TABLE entity RENAME TO t_entity;
+DROP INDEX entity_source_key_unique;
+CREATE UNIQUE INDEX t_entity_source_key_unique
+    ON t_entity (source_kind, house_no, terminal_sequence, route_num, object_no);
+
+ALTER TABLE endpoint_publication RENAME TO t_endpoint_publication;
+DROP INDEX endpoint_publication_endpoint_id_unique;
+DROP INDEX endpoint_publication_unique_id_unique;
+CREATE UNIQUE INDEX t_endpoint_publication_endpoint_id_unique
+    ON t_endpoint_publication (endpoint_id);
+CREATE UNIQUE INDEX t_endpoint_publication_unique_id_unique
+    ON t_endpoint_publication (unique_id);
+
+ALTER TABLE binding RENAME TO t_binding;
+ALTER TABLE setup_pin RENAME TO t_setup_pin;
+)SQL";
+
 struct SchemaMigrationStep
 {
     int version;
@@ -195,13 +218,55 @@ constexpr SchemaMigrationStep kSchemaMigrationSteps[] = {
     { 1, "initial", kInitialSchemaSql },
     { 2, "binding_and_routing_meta", kBindingAndRoutingMetaSchemaSql },
     { 3, "setup_pin", kSetupPinSchemaSql },
+    { 4, "table_name_prefix", kTablePrefixSchemaSql },
 };
 
 constexpr size_t kSchemaMigrationStepCount = sizeof(kSchemaMigrationSteps) / sizeof(kSchemaMigrationSteps[0]);
 
-constexpr const char * kRequiredIndexNamesSql = "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
-                                                "('entity_source_key_unique', 'endpoint_publication_endpoint_id_unique', "
-                                                "'endpoint_publication_unique_id_unique')";
+constexpr const char * kLegacyRequiredIndexNamesSql =
+    "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
+    "('entity_source_key_unique', 'endpoint_publication_endpoint_id_unique', 'endpoint_publication_unique_id_unique')";
+
+constexpr const char * kRequiredIndexNamesSql =
+    "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN "
+    "('t_entity_source_key_unique', 't_endpoint_publication_endpoint_id_unique', "
+    "'t_endpoint_publication_unique_id_unique')";
+
+constexpr const char * kLegacySchemaMigrationTable = "schema_migration";
+constexpr const char * kSchemaMigrationTable       = "t_schema_migration";
+constexpr const char * kLegacyEntityTable          = "entity";
+constexpr const char * kEntityTable                = "t_entity";
+constexpr const char * kLegacyPublicationTable     = "endpoint_publication";
+constexpr const char * kPublicationTable           = "t_endpoint_publication";
+constexpr const char * kLegacyBindingTable         = "binding";
+constexpr const char * kBindingTable               = "t_binding";
+constexpr const char * kLegacySetupPinTable        = "setup_pin";
+constexpr const char * kSetupPinTable              = "t_setup_pin";
+
+const char * SchemaMigrationTableForVersion(int version)
+{
+    return version >= 4 ? kSchemaMigrationTable : kLegacySchemaMigrationTable;
+}
+
+const char * EntityTableForVersion(int version)
+{
+    return version >= 4 ? kEntityTable : kLegacyEntityTable;
+}
+
+const char * PublicationTableForVersion(int version)
+{
+    return version >= 4 ? kPublicationTable : kLegacyPublicationTable;
+}
+
+const char * BindingTableForVersion(int version)
+{
+    return version >= 4 ? kBindingTable : kLegacyBindingTable;
+}
+
+const char * SetupPinTableForVersion(int version)
+{
+    return version >= 4 ? kSetupPinTable : kLegacySetupPinTable;
+}
 
 StateStoreStatus MakeStatus(StateStoreErrorCode code, std::string detail)
 {
@@ -357,21 +422,21 @@ std::string JoinColumnNames(const char * const * columns, size_t count)
 const std::string & EntitySelectAllSql()
 {
     static const std::string sql =
-        "SELECT " + JoinColumnNames(kEntityColumns, kEntityColumnCount) + " FROM entity ORDER BY stable_uid ASC";
+        "SELECT " + JoinColumnNames(kEntityColumns, kEntityColumnCount) + " FROM t_entity ORDER BY stable_uid ASC";
     return sql;
 }
 
 const std::string & EntitySelectOneSql()
 {
     static const std::string sql =
-        "SELECT " + JoinColumnNames(kEntityColumns, kEntityColumnCount) + " FROM entity WHERE stable_uid = ?";
+        "SELECT " + JoinColumnNames(kEntityColumns, kEntityColumnCount) + " FROM t_entity WHERE stable_uid = ?";
     return sql;
 }
 
 const std::string & EntitySelectBySourceKeySql()
 {
     static const std::string sql = "SELECT " + JoinColumnNames(kEntityColumns, kEntityColumnCount) +
-        " FROM entity WHERE source_kind = ? AND house_no = ? AND terminal_sequence = ? AND "
+        " FROM t_entity WHERE source_kind = ? AND house_no = ? AND terminal_sequence = ? AND "
         "route_num = ? AND object_no = ?";
     return sql;
 }
@@ -379,7 +444,7 @@ const std::string & EntitySelectBySourceKeySql()
 const std::string & EntityUpsertSql()
 {
     static const std::string sql = [] {
-        std::string text = "INSERT INTO entity (" + JoinColumnNames(kEntityColumns, kEntityColumnCount) + ") VALUES (";
+        std::string text = "INSERT INTO t_entity (" + JoinColumnNames(kEntityColumns, kEntityColumnCount) + ") VALUES (";
         for (size_t i = 0; i < kEntityColumnCount; ++i)
         {
             text += i == 0 ? "?" : ", ?";
@@ -403,14 +468,14 @@ const std::string & EntityUpsertSql()
 const std::string & PublicationSelectAllSql()
 {
     static const std::string sql = "SELECT " + JoinColumnNames(kPublicationColumns, kPublicationColumnCount) +
-        " FROM endpoint_publication ORDER BY endpoint_id ASC";
+        " FROM t_endpoint_publication ORDER BY endpoint_id ASC";
     return sql;
 }
 
 const std::string & PublicationSelectOneSql()
 {
     static const std::string sql = "SELECT " + JoinColumnNames(kPublicationColumns, kPublicationColumnCount) +
-        " FROM endpoint_publication WHERE stable_uid = ?";
+        " FROM t_endpoint_publication WHERE stable_uid = ?";
     return sql;
 }
 
@@ -418,7 +483,7 @@ const std::string & PublicationUpsertSql()
 {
     static const std::string sql = [] {
         std::string text =
-            "INSERT INTO endpoint_publication (" + JoinColumnNames(kPublicationColumns, kPublicationColumnCount) + ") VALUES (";
+            "INSERT INTO t_endpoint_publication (" + JoinColumnNames(kPublicationColumns, kPublicationColumnCount) + ") VALUES (";
         for (size_t i = 0; i < kPublicationColumnCount; ++i)
         {
             text += i == 0 ? "?" : ", ?";
@@ -1240,19 +1305,42 @@ StateStoreStatus SchemaErrorStatus(std::string detail)
     return MakeStatus(StateStoreErrorCode::kSchemaError, std::move(detail));
 }
 
-/// Reads schema_migration and checks that the applied versions are exactly
-/// 1..N in order, that none is newer than this binary supports and that each
-/// row carries the expected migration name. Every caller (migration and
+/// Reads the migration history and checks that the applied versions are
+/// exactly 1..N in order, that none is newer than this binary supports and
+/// that each row carries the expected migration name.  Schema v4 renamed the
+/// history table to t_schema_migration; older databases still use
+/// schema_migration until the v4 step runs.  Every caller (migration and
 /// validation) goes through this one comparator so a partially applied or
 /// fabricated history cannot be mistaken for a valid schema.
 StateStoreStatus ReadAppliedSchemaMigrations(sqlite3 * db, std::vector<AppliedSchemaMigration> & rows)
 {
     rows.clear();
     sqlite3_stmt * stmt     = nullptr;
-    StateStoreStatus status = PrepareSql(db, "SELECT version, name FROM schema_migration ORDER BY version", &stmt);
+    StateStoreStatus status = PrepareSql(db,
+                                         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND "
+                                         "name = 't_schema_migration'",
+                                         &stmt);
     if (!status.ok())
     {
-        return SchemaErrorStatus("cannot read schema_migration: " + status.detail);
+        return SchemaErrorStatus("cannot inspect schema migration table: " + status.detail);
+    }
+    sqlite3_int64 hasNewTable = 0;
+    {
+        StatementHolder holder(stmt);
+        const int rc = sqlite3_step(stmt);
+        if (rc != SQLITE_ROW)
+        {
+            return SqliteFailure(db, rc);
+        }
+        hasNewTable = sqlite3_column_int64(stmt, 0);
+    }
+    const char * tableName = hasNewTable > 0 ? kSchemaMigrationTable : kLegacySchemaMigrationTable;
+    const std::string readSql = std::string("SELECT version, name FROM ") + tableName + " ORDER BY version";
+    stmt                      = nullptr;
+    status                    = PrepareSql(db, readSql.c_str(), &stmt);
+    if (!status.ok())
+    {
+        return SchemaErrorStatus(std::string("cannot read ") + tableName + ": " + status.detail);
     }
     {
         StatementHolder holder(stmt);
@@ -1269,18 +1357,18 @@ StateStoreStatus ReadAppliedSchemaMigrations(sqlite3 * db, std::vector<AppliedSc
             }
             if (sqlite3_column_type(stmt, 0) != SQLITE_INTEGER)
             {
-                return SchemaErrorStatus("schema_migration.version is not an integer");
+                return SchemaErrorStatus(std::string(tableName) + ".version is not an integer");
             }
             const sqlite3_int64 version = sqlite3_column_int64(stmt, 0);
             if (version < 1 || version > static_cast<sqlite3_int64>(std::numeric_limits<int>::max()))
             {
-                return SchemaErrorStatus("schema_migration.version " + std::to_string(version) + " is invalid");
+                return SchemaErrorStatus(std::string(tableName) + ".version " + std::to_string(version) + " is invalid");
             }
             AppliedSchemaMigration row;
             row.version = static_cast<int>(version);
             if (!ReadText(stmt, 1, row.name))
             {
-                return SchemaErrorStatus("schema_migration.name is not text");
+                return SchemaErrorStatus(std::string(tableName) + ".name is not text");
             }
             rows.push_back(std::move(row));
         }
@@ -1288,7 +1376,7 @@ StateStoreStatus ReadAppliedSchemaMigrations(sqlite3 * db, std::vector<AppliedSc
 
     if (rows.empty())
     {
-        return SchemaErrorStatus("schema_migration exists but has no version row; refusing to guess the schema");
+        return SchemaErrorStatus(std::string(tableName) + " exists but has no version row; refusing to guess the schema");
     }
 
     const int newest = rows.back().version;
@@ -1303,13 +1391,13 @@ StateStoreStatus ReadAppliedSchemaMigrations(sqlite3 * db, std::vector<AppliedSc
         const int expectedVersion = static_cast<int>(i) + 1;
         if (rows[i].version != expectedVersion)
         {
-            return SchemaErrorStatus("schema_migration versions are not a contiguous 1..N sequence (row " + std::to_string(i) +
+            return SchemaErrorStatus(std::string(tableName) + " versions are not a contiguous 1..N sequence (row " + std::to_string(i) +
                                      " has version " + std::to_string(rows[i].version) + ")");
         }
         const char * expectedName = ExpectedSchemaMigrationName(expectedVersion);
         if (expectedName == nullptr || rows[i].name != expectedName)
         {
-            return SchemaErrorStatus("schema_migration version " + std::to_string(expectedVersion) + " has unexpected name '" +
+            return SchemaErrorStatus(std::string(tableName) + " version " + std::to_string(expectedVersion) + " has unexpected name '" +
                                      rows[i].name + "'");
         }
     }
@@ -1660,12 +1748,14 @@ StateStoreStatus VerifyMigrationBackup(const std::string & backupPath, int expec
 
     if (result.ok())
     {
-        stmt   = nullptr;
-        status = PrepareSql(db, "SELECT COALESCE(MAX(version), 0) FROM schema_migration", &stmt);
+        const char * tableName = SchemaMigrationTableForVersion(expectedVersion);
+        const std::string sql  = std::string("SELECT COALESCE(MAX(version), 0) FROM ") + tableName;
+        stmt                   = nullptr;
+        status                 = PrepareSql(db, sql.c_str(), &stmt);
         if (!status.ok())
         {
             result.code   = StateStoreErrorCode::kBackupFailed;
-            result.detail = "cannot read schema_migration from migration backup: " + status.detail;
+            result.detail = std::string("cannot read ") + tableName + " from migration backup: " + status.detail;
         }
         else
         {
@@ -1768,7 +1858,10 @@ StateStoreStatus StateStore::MigrateSchema()
 {
     sqlite3_stmt * stmt = nullptr;
     StateStoreStatus status =
-        PrepareSql(mDb, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migration'", &stmt);
+        PrepareSql(mDb,
+                   "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND "
+                   "name IN ('schema_migration', 't_schema_migration')",
+                   &stmt);
     if (!status.ok())
     {
         return status;
@@ -1783,6 +1876,11 @@ StateStoreStatus StateStore::MigrateSchema()
             return SqliteFailure(mDb, rc);
         }
         hasMigrationTable = sqlite3_column_int64(stmt, 0);
+    }
+    if (hasMigrationTable > 1)
+    {
+        return MakeStatus(StateStoreErrorCode::kSchemaError,
+                          "both schema_migration and t_schema_migration exist; refusing to guess the schema");
     }
 
     int version = 0;
@@ -1865,11 +1963,12 @@ StateStoreStatus StateStore::MigrateSchema()
         status = ExecSql(mDb, step.sql);
         if (status.ok())
         {
+            // Step 4 renames schema_migration to t_schema_migration; its own
+            // history row must therefore be inserted into the renamed table.
+            const std::string insertSql = std::string("INSERT INTO ") + SchemaMigrationTableForVersion(step.version) +
+                " (version, name, applied_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
             stmt   = nullptr;
-            status = PrepareSql(mDb,
-                                "INSERT INTO schema_migration (version, name, applied_at) "
-                                "VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-                                &stmt);
+            status = PrepareSql(mDb, insertSql.c_str(), &stmt);
         }
         if (status.ok())
         {
@@ -1945,7 +2044,8 @@ StateStoreStatus StateStore::ValidateSchemaAtVersion(int version) const
 
     // Preparing the real SELECT statements proves that every required table
     // and column still exists.  Entity columns added by a later migration
-    // are only probed when the version being validated has them.
+    // are only probed when the version being validated has them, and table
+    // names use the legacy names before schema v4 and the t_ names after it.
     std::string entityProbe = "SELECT ";
     for (size_t index = 0; index < kEntityColumnCount; ++index)
     {
@@ -1959,20 +2059,24 @@ StateStoreStatus StateStore::ValidateSchemaAtVersion(int version) const
         }
         entityProbe += kEntityColumns[index];
     }
-    entityProbe += " FROM entity LIMIT 0";
+    entityProbe += std::string(" FROM ") + EntityTableForVersion(version) + " LIMIT 0";
 
+    const std::string publicationProbe = "SELECT " +
+        JoinColumnNames(kPublicationColumns, kPublicationColumnCount) + " FROM " + PublicationTableForVersion(version) +
+        " ORDER BY endpoint_id ASC";
     std::vector<std::string> probes = {
         entityProbe,
-        PublicationSelectAllSql(),
+        publicationProbe,
     };
     if (version >= 2)
     {
-        probes.push_back("SELECT host_sequence, short_code, house_no, lan_secret_key, host_control_mode, create_time, update_time "
-                         "FROM binding LIMIT 0");
+        probes.push_back(std::string("SELECT host_sequence, short_code, house_no, lan_secret_key, host_control_mode, "
+                                     "create_time, update_time FROM ") +
+                         BindingTableForVersion(version) + " LIMIT 0");
     }
     if (version >= 3)
     {
-        probes.push_back("SELECT id, passcode FROM setup_pin LIMIT 0");
+        probes.push_back(std::string("SELECT id, passcode FROM ") + SetupPinTableForVersion(version) + " LIMIT 0");
     }
     for (const std::string & sql : probes)
     {
@@ -1990,7 +2094,7 @@ StateStoreStatus StateStore::ValidateSchemaAtVersion(int version) const
     }
 
     sqlite3_int64 indexCount = 0;
-    status                   = ReadScalar(mDb, kRequiredIndexNamesSql, indexCount);
+    status                   = ReadScalar(mDb, version >= 4 ? kRequiredIndexNamesSql : kLegacyRequiredIndexNamesSql, indexCount);
     if (!status.ok())
     {
         return MakeStatus(StateStoreErrorCode::kSchemaError, "schema validation failed: " + status.detail);
@@ -2039,6 +2143,44 @@ StateStoreStatus StateStore::SaveEntities(const std::vector<model::EntityRecord>
             }
         }
         return status;
+    });
+}
+
+StateStoreStatus StateStore::DeleteEntity(const model::StableUid & stableUid)
+{
+    return DeleteEntities(std::vector<model::StableUid>{ stableUid });
+}
+
+StateStoreStatus StateStore::DeleteEntities(const std::vector<model::StableUid> & stableUids)
+{
+    if (mDb == nullptr)
+    {
+        return NotOpenStatus();
+    }
+    if (stableUids.empty())
+    {
+        return {};
+    }
+    return RunInTransaction(mDb, [&] {
+        sqlite3_stmt * stmt     = nullptr;
+        StateStoreStatus status = PrepareSql(mDb, "DELETE FROM t_entity WHERE stable_uid = ?", &stmt);
+        if (!status.ok())
+        {
+            return status;
+        }
+        StatementHolder holder(stmt);
+        for (const model::StableUid & uid : stableUids)
+        {
+            sqlite3_reset(stmt);
+            sqlite3_clear_bindings(stmt);
+            sqlite3_bind_blob(stmt, 1, uid.data(), static_cast<int>(uid.size()), SQLITE_TRANSIENT);
+            const int rc = sqlite3_step(stmt);
+            if (rc != SQLITE_DONE)
+            {
+                return SqliteFailure(mDb, rc);
+            }
+        }
+        return StateStoreStatus{};
     });
 }
 
@@ -2204,7 +2346,7 @@ StateStoreStatus StateStore::CountEntities(uint64_t & out) const
     }
 
     sqlite3_stmt * stmt     = nullptr;
-    StateStoreStatus status = PrepareSql(mDb, "SELECT count(*) FROM entity", &stmt);
+    StateStoreStatus status = PrepareSql(mDb, "SELECT count(*) FROM t_entity", &stmt);
     if (!status.ok())
     {
         return status;
@@ -2266,7 +2408,7 @@ StateStoreStatus StateStore::UpsertPublicationRow(const StoredEndpointPublicatio
 {
     // endpointId and uniqueId are immutable once a stableUid has a row.
     sqlite3_stmt * stmt     = nullptr;
-    StateStoreStatus status = PrepareSql(mDb, "SELECT endpoint_id FROM endpoint_publication WHERE stable_uid = ?", &stmt);
+    StateStoreStatus status = PrepareSql(mDb, "SELECT endpoint_id FROM t_endpoint_publication WHERE stable_uid = ?", &stmt);
     if (!status.ok())
     {
         return status;
@@ -2406,7 +2548,7 @@ StateStoreStatus StateStore::SetEndpointPublicationActive(const model::StableUid
 StateStoreStatus StateStore::UpdatePublicationActiveRow(const model::StableUid & stableUid, bool active)
 {
     sqlite3_stmt * stmt     = nullptr;
-    StateStoreStatus status = PrepareSql(mDb, "UPDATE endpoint_publication SET active = ? WHERE stable_uid = ?", &stmt);
+    StateStoreStatus status = PrepareSql(mDb, "UPDATE t_endpoint_publication SET active = ? WHERE stable_uid = ?", &stmt);
     if (!status.ok())
     {
         return status;
@@ -2452,7 +2594,7 @@ StateStoreStatus StateStore::SaveBinding(const StoredBinding & binding)
     return RunInTransaction(mDb, [&] {
         sqlite3_stmt * stmt     = nullptr;
         StateStoreStatus status = PrepareSql(mDb,
-                                             "INSERT INTO binding (host_sequence, short_code, house_no, lan_secret_key, "
+                                             "INSERT INTO t_binding (host_sequence, short_code, house_no, lan_secret_key, "
                                              "host_control_mode, create_time, update_time) VALUES (?, ?, ?, ?, ?, ?, ?) "
                                              "ON CONFLICT(host_sequence) DO UPDATE SET short_code = excluded.short_code, "
                                              "house_no = excluded.house_no, lan_secret_key = excluded.lan_secret_key, "
@@ -2493,7 +2635,7 @@ StateStoreStatus StateStore::LoadBinding(const std::string & hostSequence, std::
     sqlite3_stmt * stmt     = nullptr;
     StateStoreStatus status = PrepareSql(mDb,
                                          "SELECT host_sequence, short_code, house_no, lan_secret_key, host_control_mode, "
-                                         "create_time, update_time FROM binding WHERE host_sequence = ?",
+                                         "create_time, update_time FROM t_binding WHERE host_sequence = ?",
                                          &stmt);
     if (!status.ok())
     {
@@ -2540,7 +2682,7 @@ StateStoreStatus StateStore::UpdateBindingHostControlMode(const std::string & ho
         sqlite3_stmt * stmt = nullptr;
         StateStoreStatus status =
             PrepareSql(mDb,
-                       "INSERT INTO binding (host_sequence, short_code, house_no, lan_secret_key, "
+                       "INSERT INTO t_binding (host_sequence, short_code, house_no, lan_secret_key, "
                        "host_control_mode, create_time, update_time) VALUES (?, '', '', '', ?, ?, ?) "
                        "ON CONFLICT(host_sequence) DO UPDATE SET host_control_mode = excluded.host_control_mode, "
                        "update_time = excluded.update_time",
@@ -2569,7 +2711,7 @@ StateStoreStatus StateStore::DeleteAllBindings()
     {
         return NotOpenStatus();
     }
-    return RunInTransaction(mDb, [&] { return ExecSql(mDb, "DELETE FROM binding"); });
+    return RunInTransaction(mDb, [&] { return ExecSql(mDb, "DELETE FROM t_binding"); });
 }
 
 StateStoreStatus StateStore::SaveSetupPin(uint32_t passcode)
@@ -2586,7 +2728,7 @@ StateStoreStatus StateStore::SaveSetupPin(uint32_t passcode)
     // second write into kConstraintViolation and the stored PIN never changes.
     return RunInTransaction(mDb, [&] {
         sqlite3_stmt * stmt     = nullptr;
-        StateStoreStatus status = PrepareSql(mDb, "INSERT INTO setup_pin (id, passcode) VALUES (1, ?)", &stmt);
+        StateStoreStatus status = PrepareSql(mDb, "INSERT INTO t_setup_pin (id, passcode) VALUES (1, ?)", &stmt);
         if (!status.ok())
         {
             return status;
@@ -2611,7 +2753,7 @@ StateStoreStatus StateStore::LoadSetupPin(std::optional<uint32_t> & out) const
     }
 
     sqlite3_stmt * stmt     = nullptr;
-    StateStoreStatus status = PrepareSql(mDb, "SELECT passcode FROM setup_pin WHERE id = 1", &stmt);
+    StateStoreStatus status = PrepareSql(mDb, "SELECT passcode FROM t_setup_pin WHERE id = 1", &stmt);
     if (!status.ok())
     {
         return status;
@@ -2692,10 +2834,10 @@ StateStoreStatus StateStore::ResetForFactoryReset()
         return NotOpenStatus();
     }
     return RunInTransaction(mDb, [&] {
-        StateStoreStatus status = ExecSql(mDb, "DELETE FROM entity");
+        StateStoreStatus status = ExecSql(mDb, "DELETE FROM t_entity");
         if (status.ok())
         {
-            status = ExecSql(mDb, "DELETE FROM endpoint_publication");
+            status = ExecSql(mDb, "DELETE FROM t_endpoint_publication");
         }
         return status;
     });

@@ -61,11 +61,11 @@ StableUid Uid(uint8_t number)
 SourceKey DeviceKey(const char * objectNo)
 {
     SourceKey key;
-    key.kind         = EntityKind::kDevice;
-    key.houseNo      = "house-1";
-    key.terminalSequence = "terminal-1";
-    key.routeNum     = 1;
-    key.objectNo     = objectNo;
+    key.kind             = EntityKind::kDevice;
+    key.houseNo          = "house-1";
+    key.terminalSequence = "";
+    key.routeNum         = 0;
+    key.objectNo         = objectNo;
     return key;
 }
 

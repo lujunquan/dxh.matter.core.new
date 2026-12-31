@@ -100,7 +100,7 @@ Measured 属性只在 HostRuntime 提交新状态（2.1）后改变。
 
 ```
 main()
- ├─ SetupPasscodeArguments（读/生成 SQLite setup_pin → --passcode）
+ ├─ SetupPasscodeArguments（读/生成 SQLite t_setup_pin → --passcode）
  ├─ ChipLinuxAppInit()                  SDK：平台层、Server、KVS
  │    └─ ApplicationInit() → BridgeApplication::Init()
  │         ├─ BridgeEndpointManager::Initialize()   (动态起点=3，禁用 EP2 placeholder)
@@ -159,7 +159,7 @@ main()
 - 每个动态 endpoint 拥有独立的 DataVersion 存储，BDBI cluster 在端点创建后
   通过 `CodegenDataModelProvider::Registry()` 注册，失败会完整回滚。
 - endpointId 由 `EndpointIdAllocator` 按 `stableUid` 持久分配；变更通过
-  `EndpointPublicationJournal` → `HostBridge` → `StateStore::endpoint_publication`
+  `EndpointPublicationJournal` → `HostBridge` → `StateStore::t_endpoint_publication`
   落库，重启后由 `RestoreEndpointPublication` 恢复。
 
 ---

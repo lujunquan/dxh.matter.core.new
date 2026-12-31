@@ -138,7 +138,7 @@ SetupPasscodeArguments::SetupPasscodeArguments(int argc, char * const argv[], co
     if (HasExplicitProvisioning(safeArgc, argv))
     {
         platform::LogBootstrap("setup-pin: --passcode/--spake2p-verifier-base64 given on the command line; "
-                               "keeping the persisted SQLite setup_pin untouched");
+                               "keeping the persisted SQLite t_setup_pin untouched");
         return;
     }
 

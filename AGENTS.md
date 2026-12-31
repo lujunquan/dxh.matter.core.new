@@ -128,7 +128,7 @@ app ──▶ host ──▶ duwi / platform / model
 | [src/app/SetupPasscodeArgs.cpp](src/app/SetupPasscodeArgs.cpp) | 首次生成/读取 setup PIN 并注入 argv |
 | [src/app/BridgeConfigurationManager.cpp](src/app/BridgeConfigurationManager.cpp) | mDNS `DN` 配网发现名 `DUWI Bridge <短码>` |
 | [src/host/HostRuntime.cpp](src/host/HostRuntime.cpp) | 主机运行时核心：对账、RPS/LAN/MQTT 回填、命令路由、绑定/控制模式 |
-| [src/host/StateStore.cpp](src/host/StateStore.cpp) | 领域 SQLite（schema v3 + 迁移/备份） |
+| [src/host/StateStore.cpp](src/host/StateStore.cpp) | 领域 SQLite（schema v4 + 迁移/备份） |
 | [src/host/EntityCatalog.cpp](src/host/EntityCatalog.cpp) | 实体目录与 revision/事件 |
 | [src/host/DeviceStateMapper.cpp](src/host/DeviceStateMapper.cpp) | 云端 JSON → 规范 `EntityState` |
 | [src/host/DeviceCommandBuilder.cpp](src/host/DeviceCommandBuilder.cpp) | 控制请求 → DUWI `commands` |
@@ -191,8 +191,8 @@ Endpoint 布局：
   从 3 单调分配至 0xFFFE，同一 stableUid 永远回原 ID，不同 stableUid 不复用；
   `kMaxDevices=255` 是同时活跃 slot 上限。
 - **重新配网**必须换新的 `--KVS` 路径（或删除旧 KVS），否则会因已入网而失败。
-- **配网 PIN**：首次启动生成并持久化在 SQLite `setup_pin` 表；查看用
-  `sqlite3 db/duwi.db "SELECT passcode FROM setup_pin"`。
+- **配网 PIN**：首次启动生成并持久化在 SQLite `t_setup_pin` 表；查看用
+  `sqlite3 db/duwi.db "SELECT passcode FROM t_setup_pin"`。
 
 ---
 
@@ -289,7 +289,7 @@ chip-tool 验证（动态 endpoint 号从 3 起，先用 `parts-list` 查看实�
 
 ```bash
 CT=third_party/connectedhomeip/out/linux-x64-chip-tool-clang/chip-tool
-PIN=$(sqlite3 db/duwi.db "SELECT passcode FROM setup_pin")
+PIN=$(sqlite3 db/duwi.db "SELECT passcode FROM t_setup_pin")
 $CT pairing onnetwork 1 "$PIN"
 $CT descriptor read parts-list 1 0
 $CT descriptor read device-type-list 1 <endpoint>

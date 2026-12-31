@@ -602,7 +602,7 @@ void TestLanPersistenceFailureAndRetry()
 
     sqlite3 * rawDb = nullptr;
     CHECK_EQ_INT(sqlite3_open(world.env.db.path.c_str(), &rawDb), SQLITE_OK);
-    const char * createTrigger = "CREATE TRIGGER dxh_lan_fail_entity_update BEFORE UPDATE ON entity "
+    const char * createTrigger = "CREATE TRIGGER dxh_lan_fail_entity_update BEFORE UPDATE ON t_entity "
                                  "BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;";
     CHECK(sqlite3_exec(rawDb, createTrigger, nullptr, nullptr, nullptr) == SQLITE_OK);
 
