@@ -4,7 +4,8 @@
  *
  * Host-only tests for HostRuntime phase 6: binding-table persistence,
  * host_control_mode load/save, network-health monitor, control-mode routing
- * gates, host entity reset (terminal_unbind / device_clear) and LAN UDP
+ * gates, host entity reset (terminal_unbind/terminal_clear + the
+ * ClearHostEntities API) and LAN UDP
  * command routing (auto + offline, lan mode).
  *
  * All keys/IDs are fake test values; the only network use is a loopback UDP
@@ -267,9 +268,10 @@ void TestClearHostEntitiesAndMqttFlags()
         const dxh::host::CatalogSnapshot before = runtime.Snapshot();
         CHECK(before.records.size() == 1);
 
-        // A device that was already published: device_clear must remove the
-        // endpoint_publication row together with the entity; the later Matter
-        // endpoint retirement then sees kNotFound (stale, no tombstone to write).
+        // A device that was already published: ClearHostEntities must remove
+        // the endpoint_publication row together with the entity; the later
+        // Matter endpoint retirement then sees kNotFound (stale, no tombstone
+        // to write).
         const StableUid publishedUid = Uid(1);
         dxh::host::StoredEndpointPublication publication;
         publication.stableUid            = publishedUid;
@@ -284,7 +286,12 @@ void TestClearHostEntitiesAndMqttFlags()
         CHECK(runtime.LoadEndpointPublications(publications).ok());
         CHECK(publications.size() == 1);
 
-        // device_clear: entities cleared, binding/control mode kept.
+        // device_clear (route=1) only sets the action flag.  HostBridge
+        // consumes it as a Matter-controller unbind (fabric reset only; the
+        // synced host entities/endpoints are KEPT - that side needs the SDK
+        // and is not host-testable here).  ClearHostEntities(false) is then
+        // exercised directly as the HostRuntime API: entities cleared,
+        // binding/control mode kept.
         const HostRuntimeMqttResult clearResult = runtime.ApplyMqttMessage(MqttCloudMessage{
             MqttCloudTopic::kTerminalService, "t",
             "{\"data\":{\"sequence\":\"HOST-SEQ-1\",\"service\":{\"device_clear\":{\"route\":1}}}}" });

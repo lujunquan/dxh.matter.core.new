@@ -609,9 +609,11 @@ BridgeEndpointManager (Matter 线程)
 - MQTT 设置控制模式时调用 `UpdateBindingHostControlMode()` 持久化
   `host_control_mode`；失败只作为 warning 上报，不改变运行期路由状态。
 - `terminal_unbind` / `terminal_clear` 触发 `ClearHostEntities(true)`：删除
-  `entity`、`endpoint_publication` 和全部 `binding`；`device_clear` 触发
-  `ClearHostEntities(false)`：只删除前两表，保留绑定。随后应用层清空
+  `entity`、`endpoint_publication` 和全部 `binding`。随后应用层清空
   profile 缓存/发布队列、重置 endpoint 分配器并重置 Matter fabric。
+- `device_clear`（route=1）**不触碰数据库**：它只解绑 Matter 控制器
+  （`MatterAdmin::FactoryReset()` 清 fabric/ACL），entity/endpoint_publication/
+  binding 与已发布 endpoint 全部保留，重新配网后设备立即可见。
 - 注意区分本地管理 HTTP 的“Matter factory reset”：它只清 SDK fabric/配置，
   **不删除** SQLite 中的实体、发布行或绑定（见 `HostBridge.h` 注释）。
 

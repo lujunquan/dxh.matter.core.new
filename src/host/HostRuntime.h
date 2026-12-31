@@ -473,8 +473,8 @@ struct HostRuntimeMqttResult
     std::vector<std::string> warnings; ///< human-readable; never parsed
 
     bool resyncRequested           = false; ///< device service data_change_notice: re-sync the cloud device list
-    bool terminalUnbindRequested   = false; ///< system terminal_unbind matched this host
-    bool deviceClearRequested      = false; ///< terminal service device_clear (route=1)
+    bool terminalUnbindRequested   = false; ///< system terminal_unbind/terminal_clear matched: full host reset
+    bool deviceClearRequested      = false; ///< terminal service device_clear (route=1): unbind Matter controllers only
     bool rebootRequested           = false; ///< system terminal_reboot matched this host
     std::optional<std::string> otaUpgradeVersion; ///< system ota_upgrade matched this host
     std::optional<std::string> otaUpgradeUrl;
@@ -788,15 +788,18 @@ public:
     /// test seam).  Thread-safe; logs state transitions.
     void SetNetworkNormal(bool normal);
 
-    /// Destructive host-state reset for terminal_unbind / terminal_clear
-    /// (clearBinding=true) and device_clear (clearBinding=false): deletes
-    /// every entity and endpoint publication from StateStore,
-    /// empties the in-memory catalog (next Snapshot() is an empty complete
-    /// view with a bumped revision), clears pending/dirty/outbox state, and
-    /// when clearBinding is true also deletes binding rows and resets the
-    /// control mode to "auto".  Host thread only; reentrant calls return
-    /// kBusy.  Matter fabric/endpoint teardown is the composition root's job
-    /// (HostBridge applies the empty snapshot and resets the allocator).
+    /// Destructive host-state reset used by MQTT terminal_unbind /
+    /// terminal_clear (clearBinding=true): deletes every entity and endpoint
+    /// publication from StateStore, empties the in-memory catalog (next
+    /// Snapshot() is an empty complete view with a bumped revision), clears
+    /// pending/dirty/outbox state, and when clearBinding is true also deletes
+    /// binding rows and resets the control mode to "auto".  clearBinding=false
+    /// keeps the binding rows (HostRuntime API option; no production caller
+    /// since device_clear became a Matter-controller unbind that keeps host
+    /// entities - see HostBridge::PollHostOnce).  Host thread only; reentrant
+    /// calls return kBusy.  Matter fabric/endpoint teardown is the composition
+    /// root's job (HostBridge applies the empty snapshot and resets the
+    /// allocator).
     HostRuntimeStatus ClearHostEntities(bool clearBinding);
 
     /// Synchronous command submission on the host thread: validates/builder

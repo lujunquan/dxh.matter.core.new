@@ -667,7 +667,7 @@ host::StateStoreStatus HostBridge::PersistPublicationChange(const bridge::Endpoi
         if (!record.has_value() || record->profile == model::ProfileId::kUnknown)
         {
             // A retirement for a stableUid whose entity/publication row was
-            // already cleared (MQTT device_clear / terminal_unbind runs
+            // already cleared (MQTT terminal_unbind / terminal_clear runs
             // StateStore::ResetForFactoryReset() before the Matter endpoints
             // are removed) is already reflected in storage.  Drop it instead
             // of stalling the publication queue forever.
@@ -1151,20 +1151,21 @@ void HostBridge::PollHostOnce()
             // refresh the cloud device list and apply the snapshot to Matter.
             SynchronizeFromMqtt();
         }
-        if (mqtt.terminalUnbindRequested || mqtt.deviceClearRequested)
+        if (mqtt.terminalUnbindRequested)
         {
-            const bool clearBinding = mqtt.terminalUnbindRequested;
-            const host::HostRuntimeStatus cleared = mRuntime->ClearHostEntities(clearBinding);
+            // terminal_unbind / terminal_clear: the cloud unbinds this host.
+            // Full destructive reset: entities, endpoint publications, binding,
+            // Matter endpoints/allocator and fabrics.
+            const host::HostRuntimeStatus cleared = mRuntime->ClearHostEntities(true);
             if (!cleared.ok())
             {
-                DXH_LOG_ERROR("MQTT %s: clearing host entities failed: %s (%s)",
-                             clearBinding ? "terminal_unbind/terminal_clear" : "device_clear",
+                DXH_LOG_ERROR("MQTT terminal_unbind/terminal_clear: clearing host entities failed: %s (%s)",
                              host::HostRuntimeErrorCodeName(cleared.code), cleared.detail.c_str());
             }
             else
             {
-                DXH_LOG_INFO("MQTT %s: cleared host entities (binding=%d); removing endpoints and resetting Matter fabrics",
-                                clearBinding ? "terminal_unbind/terminal_clear" : "device_clear", clearBinding ? 1 : 0);
+                DXH_LOG_INFO("MQTT terminal_unbind/terminal_clear: cleared host entities (binding=1); removing "
+                             "endpoints and resetting Matter fabrics");
                 mProfileCache.clear();
                 {
                     // The store reset just removed every endpoint_publication
@@ -1177,16 +1178,35 @@ void HostBridge::PollHostOnce()
                 const MatterAdminResult reset = MatterAdmin::Instance().FactoryReset();
                 if (reset.error != MatterAdminError::kNone)
                 {
-                    DXH_LOG_ERROR("MQTT %s: Matter fabric reset failed (%s): %s",
-                                 clearBinding ? "terminal_unbind/terminal_clear" : "device_clear",
+                    DXH_LOG_ERROR("MQTT terminal_unbind/terminal_clear: Matter fabric reset failed (%s): %s",
                                  MatterAdminErrorName(reset.error), reset.detail.c_str());
                 }
                 else
                 {
-                    DXH_LOG_INFO("MQTT %s: Matter fabrics cleared (remaining=%u)",
-                                    clearBinding ? "terminal_unbind/terminal_clear" : "device_clear",
+                    DXH_LOG_INFO("MQTT terminal_unbind/terminal_clear: Matter fabrics cleared (remaining=%u)",
                                     static_cast<unsigned>(reset.fabricCount));
                 }
+            }
+        }
+        else if (mqtt.deviceClearRequested)
+        {
+            // device_clear (route=1): the cloud asks the bridge to unbind from
+            // its Matter controllers (Apple Home / Google Home ...).  The
+            // host-side data stays: synced entities, endpoint_publication rows,
+            // the published endpoints and their persistent endpointIds are all
+            // kept, so a re-commissioned controller sees the same devices
+            // immediately.  Only the Matter fabric table / ACLs are cleared.
+            DXH_LOG_INFO("MQTT device_clear: unbinding from Matter controllers; host entities and endpoints are kept");
+            const MatterAdminResult reset = MatterAdmin::Instance().FactoryReset();
+            if (reset.error != MatterAdminError::kNone)
+            {
+                DXH_LOG_ERROR("MQTT device_clear: Matter fabric reset failed (%s): %s",
+                             MatterAdminErrorName(reset.error), reset.detail.c_str());
+            }
+            else
+            {
+                DXH_LOG_INFO("MQTT device_clear: Matter fabrics cleared (remaining=%u)",
+                                static_cast<unsigned>(reset.fabricCount));
             }
         }
         if (mqtt.rebootRequested)

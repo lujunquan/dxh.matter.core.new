@@ -77,7 +77,7 @@ Matter 层替代了 Go 的 HAP 服务。
 | 设备类型/模板 | 38 device type → Matter 设备类型/集群 | 27 profile、27 个 `BridgedDevice` 子类已实现并有 mapping 单测；部分语义债/认证债（如 C-01/C-02 的 ColorControl CT-only/HS 额外 server cluster、遥控器虚拟动作、CO2→AirQuality 推导）未经过真实控制器/认证验证 |
 | Reachable / 未知值 | host 不可用/offline → false；缺失不伪造 0/false；强制字段未知不发布 | `MatterRuntime` 已按 availability/online 计算 Reachable，缺失不覆盖、不可发布状态不建 endpoint；nullable/未知字段在部分集群的语义未逐一控制器验证 |
 | 订阅/属性上报 | 状态变化触发 AttributeChange 上报 | code-driven cluster 的 `MatterReportingAttributeChangeCallback` 已接；真实控制器订阅路径未验收（INT-03/CAP-04） |
-| 本地 factory reset | 整机恢复需清配对/状态/绑定 | `/matter/factory-reset` 只清 Matter SDK fabric/config；不清 Host SQLite 实体/发布记录/Cloud binding。完整清理由 MQTT `terminal_unbind/terminal_clear/device_clear` 触发 |
+| 本地 factory reset | 整机恢复需清配对/状态/绑定 | `/matter/factory-reset` 只清 Matter SDK fabric/config；不清 Host SQLite 实体/发布记录/Cloud binding。完整清理由 MQTT `terminal_unbind/terminal_clear` 触发；`device_clear` 只解绑 Matter 控制器（fabric reset），保留云同步数据 |
 | commissioning / 配网 | Matter 标准配网；BLE 或 on-network | Linux 示例默认 on-network QR/manual code；BLE 当前环境无适配（`BLE adapter unavailable`）；无生产 factory data/PAI/DAC；无 multi-fabric/ACL/factory-reset 的控制器实测 |
 
 ### 2.6 运维（日志/OTA/设置）
