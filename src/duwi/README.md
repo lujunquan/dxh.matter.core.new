@@ -2,18 +2,22 @@
 
 按 `docs/DESIGN.md` v2 的 `src/duwi` 职责边界，把 Go 基线
 (`/Volumes/work/Program/dxh.homekit.core`) 中可复用的协议**纯函数**移植为
-C++17。没有网络 I/O、没有线程、没有 connectedhomeip 头文件。
+C++17，并提供阻塞式 HTTP/WebSocket 客户端。整个目录没有 connectedhomeip 头文件；
+纯函数文件无网络 I/O、无后台线程，传输客户端不自行创建重连/轮询线程。
 
 ## 文件与职责
 
 | 文件 | 内容 |
 |---|---|
 | `Crypto.h/.cpp` | hex、MD5、AES-CBC/PKCS#7；DUWI 的 key/IV 约定（key=hexDecode，IV=MD5(key)） |
-| `Json.h/.cpp` | `JsonQuote()`：与 Go `encoding/json` 默认（HTML escaping）一致的字符串转义 |
+| `Json.h/.cpp` / `JsonValue.h/.cpp` | `JsonQuote()`（Go 风格字符串转义）与保序 JSON 解析/序列化 |
 | `Signatures.h/.cpp` | HostLogin `authCode`、API `computationalSign`、RPS LINK/BIND 文本帧 |
-| `Mqtt.h/.cpp` | MQTT clientId/username/password 派生、11 个 topic |
+| `Mqtt.h/.cpp` / `MqttCodec.h/.cpp` / `MqttClient.h/.cpp` | MQTT clientId/username/password 派生与 topics、MQTT 3.1.1 编解码、自研阻塞客户端（重连/订阅 5 主题） |
 | `UdpPackage.h/.cpp` | LAN UDP 帧 `SerializeUdpPackage` / `ParseUdpPackage` 与构造器 |
 | `ApiPayloads.h/.cpp` | `/device/batchCommandOperate`、`/deviceGroup/batchCommandOperate` JSON 体（Go 字段顺序） |
+| `Url.h/.cpp` / `TransportError.h` | URL 解析与编码；HTTP/WebSocket 共用 `TransportError`/`TransportErrorKind` |
+| `HttpClient.h/.cpp` / `WebSocketClient.h/.cpp` / `NetInternal.h/.cpp` | 阻塞 HTTP/1.1+TLS、RFC6455 ws/wss；`NetInternal` 为内部实现（详见 `NET_TRANSPORT.md`） |
+| `CloudApi.h/.cpp` | 云 HTTP API：登录/token/设备/群组/批量命令（凭据/URL 注入） |
 
 对应的 Go 事实来源（实现，不是 README）：
 `internal/lan/internal/udp/udp_package.go`、`udp_service.go`、
@@ -24,9 +28,10 @@ C++17。没有网络 I/O、没有线程、没有 connectedhomeip 头文件。
 
 ## 依赖与编译
 
-唯一外部依赖是 **OpenSSL libcrypto**（只用了 EVP：`EVP_Digest`、`EVP_aes_*_cbc`、
-`EVP_CIPHER_CTX_*`；需要 OpenSSL ≥ 1.1 的默认 provider）。OpenSSL 头文件只在
-`Crypto.cpp` 内出现，公共头不依赖 OpenSSL。
+外部依赖是 **OpenSSL libcrypto/libssl**（`Crypto.*` 只用 EVP：`EVP_Digest`、
+`EVP_aes_*_cbc`、`EVP_CIPHER_CTX_*`，需要 OpenSSL ≥ 1.1 的默认 provider；
+`HttpClient`/`WebSocketClient`/`NetInternal` 使用 TLS/socket；生产 GN 构建链接 SDK
+自带的 BoringSSL）。OpenSSL 头文件只出现在 `.cpp` 内，公共头不依赖 OpenSSL。
 
 ```sh
 # macOS（Homebrew OpenSSL 3）
@@ -87,17 +92,19 @@ c++ -std=c++17 -Wall -Wextra -Werror -pedantic -I src \
    `payloadLenByteCount` 与实际 payload 长度不匹配、MessageID 不是 2 字节、
    DeviceID 不是 6 字节、payload > 0xFFFFFF 的输入（Go 的 `ToBytes` 不检查这些，
    会用 hex 拼出畸形帧）。合法输入与 Go 的字节输出一致。
-3. **其他模块**：HostConfig 的 base64/AES 解密已移到 `src/platform/HostConfig.*`；
-   HTTP/HTTPS 与 WebSocket 客户端见 `HttpClient`、`WebSocketClient`、
-   `NET_TRANSPORT.md`。尚未实现的是 JSON 解析、MQTT 客户端、HostRuntime 状态机与重试。
+3. **其他模块**：HostConfig 的 base64/AES 解密在 `src/platform/HostConfig.*`；
+   JSON 解析/序列化见 `JsonValue.*`，MQTT 3.1.1 客户端见 `MqttClient.*`，
+   HTTP/HTTPS 与 WebSocket 客户端见 `HttpClient.*`/`WebSocketClient.*`（`NET_TRANSPORT.md`），
+   云 API 封装见 `CloudApi.*`；HostRuntime 状态机/重试在 `src/host/`。
    `UdpPackage` 的 payload 是字节层，加密 JSON 的加解密由
    `DuwiAesEncrypt/DuwiAesDecrypt` + 调用方组合完成。
 
-`tests/test_duwi_protocol.cpp` 头注释里有完整编译命令；黄金向量用
+`tests/test_duwi_protocol.cpp` 使用 `tests/TestSupport.h` 的共享断言框架；文件头注释里有
+完整编译命令。黄金向量用
 `/usr/local/go/bin/go` 在 /tmp 模块中从真实 Go 实现跑出（未提交 Go 产物）。
 测试里所有 key/secret 都是**测试假值**，没有生产凭据。
 
-## 验证记录（本机 macOS arm64 / OpenSSL 3.6.3）
+## 验证记录（本机 macOS arm64 / OpenSSL 3.6.3；2026-12-31 复跑）
 
 - `tests/test_duwi_protocol.cpp`：`913 checks, 0 failure(s)`；同样通过 ASan/UBSan。
 - 与 Go oracle 的临时差分（/tmp，未提交）：32,006 个随机/变异 UDP 帧的

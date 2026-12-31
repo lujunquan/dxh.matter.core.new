@@ -223,7 +223,7 @@ systemd 单元不在本仓库内。
     `ApplicationShutdown()` → 进程退出，由 service manager 从
     `<root>/current/<imageName>` 重启；`ThreadMain` 直接返回，不初始化
     HostRuntime。
-  - `kError`：`ChipLogError` 带 `OtaErrorName()` 和 detail；不做 OTA 确认，正常
+  - `kError`：`DXH_LOG_ERROR`（`ota:` 前缀）带错误码和 detail；不做 OTA 确认，正常
     boot 继续（fail-open 记录，不假称成功）。
   - disabled（未设 `DXH_OTA_ROOT`）：`mOtaGate==nullptr`，所有 OTA 分支都不执行。
 * `/api/status` 新增 `ota` 对象（host worker 写入、HTTP 线程只读快照）：
@@ -253,6 +253,15 @@ MQTT `ota_upgrade` 系统命令由 `HostBridge` 启动后台线程调用
   由 systemd 从 `<root>/current` 重启，后续由 `OtaBootGate` 走 ConfirmHealthy
   或回滚；
 - 对应 `tests/test_ota_cloud.cpp`（34 checks）。
+
+### 日志与追踪
+
+- 自有日志统一使用 `DXH_LOG_*`（不再直接调用 `ChipLog*`）；OTA 相关记录前缀为 `ota:`，
+  包括 `Stage`/`Activate`/`ConfirmHealthy`/`Rollback` 成功或失败、`RecoverAtBoot` 失败、
+  boot gate 决策、试验确认失败与云升级失败/成功；
+- `HostBridge::RunCloudOtaUpgrade` 在升级线程入口设置 `ScopedTraceId("ota:" + version)`，
+  该线程的 JSON 日志记录带同一 `traceId`（见 [LOGGING.md](LOGGING.md) §6.3）；
+- Logger 安装前的配置加载失败由 `platform::LogBootstrap()` 写 stderr，不属于 OTA 模块。
 
 ### 仍未接的清单
 

@@ -1,7 +1,9 @@
 # dxh.matter.core.new 完整功能实现设计（v1 历史：Go hostd + C++ bridge 双进程）
 
 > **历史版本，不再作为当前架构**：2026-12-23 用户已确认采用纯 C++ 单进程方案，
-> 当前有效设计见 [DESIGN.md](DESIGN.md)。本文件保留作基线审计、设备映射和证据
+> 当前有效设计见 [DESIGN.md](DESIGN.md)，当前实现/命名/日志约定见
+> [ARCHITECTURE.md](ARCHITECTURE.md)、[DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md)、
+> [LOGGING.md](LOGGING.md)。本文件保留作基线审计、设备映射和证据
 > 回溯；架构、进程边界及冲突取舍以当前版本为准。
 >
 > 性质：设计/迁移方案，不代表这些能力已经实现。

@@ -65,7 +65,7 @@ src/
 │   ├── RpsClient.* / LanUdpService.* / MqttCloudService.*
 ├── platform/                       SDK 无关平台层
 │   ├── HostConfig.* / AppConfig.*  运行时 YAML 配置加载与解密
-│   ├── Log.* / LogUploader.*       JSON 日志/轮转/上传
+│   ├── Log.* / LogUploader.*       DXH_LOG 宏/LogBootstrap/JSON 日志/轮转/traceId/HTTP 上传
 │   ├── OtaManifest.* / OtaInstaller.* / OtaBootGate.* / OtaCloudUpdater.*
 │   ├── SetupPasscode.*             首次生成并持久化 Matter setup PIN
 │   ├── HostPower.* / SecureRandom.*
@@ -86,7 +86,7 @@ src/
     ├── LocalAdminHttp.h/.cpp       本地管理 HTTP（loopback + 可选 bearer token）
     ├── SetupPasscodeArgs.h/.cpp    setup PIN 注入命令行
     └── BridgeConfigurationManager.* Commissionable 设备名（DNS-SD DN）重写
-tests/                              宿主单测 + in-process Matter 容量 harness
+tests/                              宿主单测（TestSupport.h/HostRuntimeTestFixture.h/lib/common.sh 共用）+ in-process Matter 容量 harness
 zap/dxh-bridge.zap                数据模型源文件（输入）
 zap/dxh-bridge.matter             由 ZAP 生成的 IDL（输入，必须提交）
 config/CHIPProjectAppConfigCommon.h         公共编译期参数（动态 endpoint 数量）
@@ -138,8 +138,8 @@ main()                                      src/app/main.cpp
  │         │    ├─ 计算 fixed endpoint 数量，动态起点 = lastFixed + 1 (=3)
  │         │    └─ 禁用最后一个 fixed endpoint（ZAP placeholder，endpoint 2）
  │         ├─ HostBridge::CreateFromEnvironment()
- │         │    ├─ LoadDefaultHostConfig / AppConfig 失败 → nullptr（fail fast）
- │         │    ├─ 初始化 Logger + ChipLog 重定向 + LogUploader
+ │         │    ├─ LoadDefaultHostConfig / AppConfig 失败 → LogBootstrap 写 stderr → nullptr（fail fast）
+ │         │    ├─ 初始化 Logger（DXH_LOG_*）+ ChipLog 重定向 + LogUploader
  │         │    └─ host::MakeHostRuntimeOptions(...)
  │         ├─ InstallCommissionableDeviceName("DUWI Bridge <短码>")
  │         ├─ SeedBridgeNodeLabel(短码)               (EP0 NodeLabel)
@@ -245,12 +245,12 @@ HostRuntime::SubmitCommand
 | `Signatures.*` | HostLogin `authCode`、云 API 签名、RPS LINK/BIND 帧 |
 | `Mqtt.*` / `MqttCodec.*` / `MqttClient.*` | MQTT 3.1.1 凭据派生、编解码、自研客户端（重连/订阅 5 主题） |
 | `UdpPackage.*` / `ApiPayloads.*` | LAN UDP 帧 `FAAF…FBBF`；批量命令 JSON 体 |
-| `HttpClient.*` / `NetInternal.*` / `WebSocketClient.*` / `Url.*` | HTTP/1.1+TLS、RFC6455 ws/wss（强制校验证书，无跳过开关） |
+| `HttpClient.*` / `NetInternal.*` / `WebSocketClient.*` / `Url.*` / `TransportError.h` | HTTP/1.1+TLS、RFC6455 ws/wss（强制校验证书，无跳过开关）与共用 `TransportError` |
 | `CloudApi.*` | 云 HTTP API：登录/token/设备/群组/批量命令 |
 
 ### 4.3 `src/host` — 主机运行时
 
-- **`HostRuntime`**（3726 行，全仓最大）：
+- **`HostRuntime`**（约 3.7k 行，全仓最大）：
   - `Initialize()`：打开 SQLite、执行迁移、生成 `hostEpoch`、加载实体；
   - `SynchronizeOnce()`：调云登录 + 全量拉取设备/群组，`DeviceStateMapper` 映射后
     合并到 `EntityCatalog` 并落库；
@@ -282,9 +282,11 @@ HostRuntime::SubmitCommand
 
 - `HostConfig.*`：`hostconfig.yaml` k1..k6（k2/k3 AES 解密；`shortCode`=k1）。
 - `AppConfig.*`：`appconfig.yaml` 各节解析与解密。
-- `Log.*` / `LogUploader.*`：JSON 行日志（`logs/log.log`，按
-  `systemConfig.logReportLevels` 过滤、轮转）、控制台输出（Debug/Develop）、
-  `ChipLog` 重定向、HTTP 上传。
+- `Log.*` / `LogUploader.*`：`DXH_LOG_*` 宏（`LoggerForLevel` 先做级别过滤）、
+  `LogBootstrap()`（Logger 安装前写 stderr 的 `[bootstrap]` 行）、JSON 行日志
+  （`logs/log.log`，按 `systemConfig.logReportLevels` 过滤、轮转与保留）、控制台输出
+  （Debug/Develop）、线程级 `ScopedTraceId`、Matter SDK `ChipLog` 重定向、HTTP 上传。
+  自有代码统一使用 `DXH_LOG_*`，不再直接调用 `ChipLog*`；详见 [LOGGING.md](LOGGING.md)。
 - `OtaManifest.*` / `OtaInstaller.*` / `OtaBootGate.*` / `OtaCloudUpdater.*`：
   单二进制 OTA（manifest 校验、staging、原子切换、试运行确认/回滚、云下载）。
 - `SetupPasscode.*`：首次启动随机生成合规 PIN 存 SQLite `setup_pin`。
@@ -334,7 +336,7 @@ HostRuntime::SubmitCommand
   时要求 Bearer token；仅 GET/POST；请求大小/超时上限）。
 - **`SetupPasscodeArgs`**：在 `ChipLinuxAppInit` 之前把 SQLite 中持久化的 setup
   PIN 注入命令行。
-- **`BridgeConfigurationManager`**：`SetConfigurationMgr` 安装的自定义
+- **`BridgeConfigurationManager`**（`dxh::app`）：`SetConfigurationMgr` 安装的自定义
   `ConfigurationManagerImpl`，在配网发现阶段提供 mDNS `DN` 记录
   （`DUWI Bridge <短码>`）。
 
@@ -435,7 +437,10 @@ Endpoint 数量有两个同步点：
 ### 8.2 新增一种设备类型 / 动态 endpoint
 
 1. **模型**：`src/model/EntityTypes.h` 增加 `ProfileId`/状态字段；
-   `src/model/ProfileValidation.cpp` 增加必填/范围校验；
+   在 `src/model/ProfileTraits.h` 的 `kProfileTraits` 表增加一行（名称、group、
+   `DeviceKind`、必填状态位、命令能力位），`ProfileName`/`DeviceKindForProfile`/
+   `IsGroupProfile`/`IsKnownProfile` 与 `ProfileValidation` 的必填校验会自动派生；
+   如范围校验需要额外规则，再改 `src/model/ProfileValidation.cpp`；
    `src/model/UnitConversions.*` 增加单位换算；
    `src/model/DeviceTypes.h` 增加 `DeviceKind` 与状态 struct，加入 `DeviceState`
    variant 与 `DeviceKindName()`。
@@ -486,10 +491,14 @@ Endpoint 数量有两个同步点：
   `BridgeEndpointManager::AddDevice`、`emberAfExternalAttributeReadCallback`、
   `HostRuntime::SynchronizeOnce`、`HostBridge::ThreadMain`。
 - 重新配网用新的 `--KVS` 路径。
-- 日志：见 [LOGGING.md](LOGGING.md)。运行日志在 `./logs/log.log`（JSON 行）。
+- 日志：见 [LOGGING.md](LOGGING.md)。运行日志在 `./logs/log.log`（JSON 行）；
+  自有代码用 `DXH_LOG_*`，配置/启动早期失败看 stderr 的 `[bootstrap]` 行；
+  `ScopedTraceId` 用于关联 MQTT/同步/OTA 跨线程日志。
 - MQTT 云通道：见 [MQTT.md](MQTT.md)。`GET /api/status` 的 `host.mqtt` 给出状态。
 - OTA：见 [OTA.md](OTA.md)。`DXH_OTA_ROOT` 启用 boot gate。
-- 测试：`./scripts/test.sh`（快速）、`tests/run_host_tests.sh`（完整 33 步）。
+- 测试：`./scripts/test.sh`（快速）、`tests/run_host_tests.sh`（完整 33 步）；
+  新增测试复用 `tests/TestSupport.h`、HostRuntime 固件 `tests/HostRuntimeTestFixture.h`，
+  runner 的依赖探测用 `tests/lib/common.sh`。
 
 ---
 
@@ -571,6 +580,8 @@ $CT onoff toggle 1 <endpoint>
 | 产品 VID/PID、产品名 | `config/env/<env>/CHIPProjectAppConfig.h` |
 | 本地管理接口 | `src/app/LocalAdminHttp.*`、`MatterAdmin.*`、`HostBridge.*` |
 | 桥接器节点名 | `src/bridge/BridgeNodeName.*`、`src/app/BridgeConfigurationManager.*` |
+| 日志/日志上传 | `src/platform/Log.*`、`LogUploader.*`、`src/app/HostBridge.cpp`、`docs/LOGGING.md` |
+| 测试断言/固件/runner 工具 | `tests/TestSupport.h`、`tests/HostRuntimeTestFixture.h`、`tests/lib/common.sh` |
 | 启动参数/调试 | `scripts/run.sh`、`.vscode/launch.json` |
 
 ## 命名约定（新增代码遵循）

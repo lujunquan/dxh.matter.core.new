@@ -206,7 +206,8 @@ dsymutil out/debug/dxh-matter-bridge -o out/debug/dxh-matter-bridge.dSYM
 | `Dependency not allowed` / visibility 错误 | 数据模型没有通过 `${chip_root}/examples/...` 引用 | 确认 `setup.sh` 软链接存在，且 BUILD.gn 使用 examples 路径 |
 | 配网失败 | KVS 已入网 / passcode 不匹配 | 使用新的 `--KVS` 路径 |
 | 构建报 `third_party/perfetto/repo/sdk/perfetto.cc` 缺失 | `args.gni` 默认开启 tracing，而 SDK 的 perfetto 子模块未初始化 | 初始化该子模块，或传 `DXH_GN_ARGS='... matter_enable_tracing_support=false'`（VS Code 任务即如此） |
-| 启动后立即退出（退出码 1） | `HostConfig`/`AppConfig` 不可加载 | 检查 `config/hostconfig.yaml`、`config/appconfig.yaml` 或 `DXH_APP_CONFIG` |
+| 启动后立即退出（退出码 1） | `HostConfig`/`AppConfig` 不可加载 | 此时 Logger 尚未安装，看 stderr 的 `[bootstrap] ... not loadable` 行；检查 `config/hostconfig.yaml`、`config/appconfig.yaml` 或 `DXH_APP_CONFIG` |
+| 启动失败但 `logs/log.log` 无内容 | 失败发生在 Logger 安装之前 | 检查 stderr 的 `[bootstrap]` 行（见 [LOGGING.md](LOGGING.md) §6.4） |
 | 动态 endpoint 不存在 | 槽位耗尽或 ZAP placeholder 缺少 cluster | 看日志 `No free dynamic endpoint slot` / 补 ZAP |
 | 读属性返回 `Failure` | 外部属性回调未处理，或 `maxReadLength` 与声明大小不符 | 在 `BridgedAttributeAccess.cpp` 下断点 |
 

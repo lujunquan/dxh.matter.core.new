@@ -1,6 +1,7 @@
 # dxh.matter.core.new C++ 单进程完整设计（v2）
 
-> 状态：设计稿，不代表已经实现。
+> 状态：设计稿，不代表已经实现（当前实现状态见 ARCHITECTURE.md / DEVELOPER_GUIDE.md /
+> FEATURE_MATRIX.md）。
 >
 > 本版按 2026-12-23 的用户决策重写：目标主机为 **Linux ARM**；采用
 > **一个 C++ 可执行文件、进程内两个运行时域**的总体架构；所有映射冲突
@@ -10,6 +11,10 @@
 > [DESIGN_V1_TWO_PROCESS.md](DESIGN_V1_TWO_PROCESS.md)。v1 的基线证据、
 > 设备映射总表和验证细节仍可查；**架构、线程边界、冲突取舍和容量口径以
 > 本文件为准**。两文冲突时执行本文件。
+>
+> 当前实现细节（模块文件清单、`ProfileTraits` 元数据表、统一 `DXH_LOG_*` 日志与
+> `LogBootstrap`、测试支撑层）以 [ARCHITECTURE.md](ARCHITECTURE.md)、
+> [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md)、[LOGGING.md](LOGGING.md) 为准。
 
 ## 0. 结论
 
@@ -131,7 +136,7 @@ SQLite 迁移、OTA、硬件和本地 HTTP 都要从零或第三方库写成 C++
 
 ```text
 dxh-matter-core（一个可执行文件）
-├── src/model/          // SDK 无关：EntityRecord、profile、规范单位、状态
+├── src/model/          // SDK 无关：EntityRecord、profile（ProfileTraits 元数据）、规范单位、状态
 ├── src/duwi/           // SDK 无关：HTTP 签名、RPS、MQTT、LAN UDP 编解码/加解密
 ├── src/host/           // SDK 无关：HostRuntime、登录/令牌、目录、合并、命令路由
 ├── src/platform/       // SDK 无关：配置、SQLite、网络/硬件、本地 HTTP、日志、OTA

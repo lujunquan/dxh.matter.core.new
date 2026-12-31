@@ -1,11 +1,12 @@
-# src/duwi 网络传输层（v2，纯 C++17 + OpenSSL）
+# src/duwi 网络传输层（纯 C++17 + OpenSSL）
 
-新增于 2026-12-23。`README.md` 的「未实现」一节中提到的 HTTP/WebSocket 客户端由本层提供，
-既有协议原语文件未改动。
+网络传输层提供阻塞 HTTP/1.1+TLS 与 RFC6455 WebSocket 客户端，错误类型统一为
+`TransportError`/`TransportErrorKind`；与 `README.md` 中的协议原语同属 SDK-free 的
+`src/duwi` 层，不依赖 connectedhomeip。测试使用 `tests/TestSupport.h` 共享断言框架。
 
 | 文件 | 内容 |
 |---|---|
-| `TransportError.h` | `TransportErrorKind` / `TransportError`（两个客户端共用的错误类型） |
+| `TransportError.h` | `TransportErrorKind` / `TransportError`（两个客户端共用的错误类型；原 `NetError.h` 已重命名） |
 | `Url.h/.cpp` | `Url`、`ParseUrl`、`QueryEscape`、`PathEscape`、`EncodeQuery` |
 | `HttpClient.h/.cpp` | 阻塞 HTTP/1.1 客户端（http/https，GET/POST/PUT/DELETE 及任意 token 方法） |
 | `WebSocketClient.h/.cpp` | 阻塞 RFC 6455 客户端（ws/wss） |
@@ -27,7 +28,7 @@
   - POST/PUT/DELETE：`Content-Type: application/json; charset=UTF-8`，body 为调用方 JSON 字节。
   - 每次请求的 header：`appkey,time,appVersion,clientVersion,clientModel,sign`，除
     `/account/login`、`/account/hostlogin` 外还有 `accessToken`。**这些 header 由调用方传入**，
-    传输层不生成、不记日志。
+    传输层不生成、不写日志（`CloudApi` 仅在失败时记录 method/path 与错误文本，不记录凭据）。
   - `client := &http.Client{Transport: d.requestTR, Timeout: 5 * time.Second}`：**每次调用 5 秒总超时**。
   - Go 的 Transport 把 `TLSClientConfig.InsecureSkipVerify` 设为 true——这是 v2 明确禁止复制的缺陷。
 * `src/internal/smarthome/apiservice/account.go` HostLogin（POST `/account/hostlogin`）等。

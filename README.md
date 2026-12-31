@@ -104,11 +104,11 @@ dxh.matter.core.new/
 │   ├── dxh-bridge.matter           由 ZAP 生成的 IDL，codegen 的输入（必须提交）
 │   └── BUILD.gn                    chip_data_model 目标
 ├── src/
-│   ├── model/                      SDK 无关领域模型（EntityTypes/ProfileValidation/
-│   │                               UnitConversions/DeviceTypes）
-│   ├── duwi/                       SDK 无关 DUWI 协议原语（Crypto/Json/Signatures/
+│   ├── model/                      SDK 无关领域模型（EntityTypes/ProfileTraits/
+│   │                               ProfileValidation/UnitConversions/DeviceTypes）
+│   ├── duwi/                       SDK 无关 DUWI 协议原语（Crypto/Json/JsonValue/Signatures/
 │   │                               Mqtt*/UdpPackage/HttpClient/WebSocketClient/
-│   │                               CloudApi/ApiPayloads/Url）
+│   │                               CloudApi/ApiPayloads/Url/TransportError）
 │   ├── host/                       SDK 无关主机运行时（HostRuntime/EntityCatalog/
 │   │                               DeviceStateMapper/DeviceCommandBuilder/
 │   │                               StateStore/EventQueue/RpsClient/LanUdpService/
@@ -129,6 +129,8 @@ dxh.matter.core.new/
 │   ├── test.sh                     快速宿主单测（无 SDK/OpenSSL/SQLite）
 │   └── format.sh                   clang-format
 ├── tests/                          33 步宿主测试 + in-process Matter 容量 harness
+│                                   （断言/固件/shell 公共工具见 TestSupport.h、
+│                                   HostRuntimeTestFixture.h、lib/common.sh）
 ├── third_party/connectedhomeip     Matter SDK 子模块（只读）
 ├── docs/                           设计、构建、日志、MQTT、OTA、测试文档
 └── out/                            构建输出（已 gitignore）
@@ -188,6 +190,10 @@ DXH_ENV=prod ./scripts/build.sh     # 正式环境 -> out/prod
   完整表结构、约束、迁移与运维说明见 [docs/DATABASE.md](docs/DATABASE.md)。
 - **Matter KVS**（`--KVS`，默认 `/tmp/dxh-matter-bridge.kvs`）：fabric/ACL 与
   属性持久化（如 EP0 NodeLabel）。
+- **日志**：自有代码统一使用 `DXH_LOG_*` 宏，JSON 行写入 `./logs/log.log`
+  （按 `systemConfig.logReportLevels` 过滤；Matter SDK 的 `ChipLog*` 经重定向
+  汇入）；Logger 安装前的配置/启动错误以 `[bootstrap] ...` 写 stderr；
+  详见 [docs/LOGGING.md](docs/LOGGING.md)。
 
 ---
 
@@ -250,6 +256,9 @@ $CT onoff toggle 1 <endpoint>
 ./tests/run_host_tests.sh                # 33 步完整宿主测试（需要 OpenSSL/sqlite3）
 ./tests/run_matter_capacity_integration.sh  # 进程内 Matter 栈容量 harness（需要 5540 端口空闲）
 ```
+
+测试代码共用 `tests/TestSupport.h`（断言框架）、`tests/HostRuntimeTestFixture.h`
+（HostRuntime 系列测试固件）和 `tests/lib/common.sh`（OpenSSL/SQLite 探测）。
 
 真机/控制器验收与未覆盖项见 [docs/test/TEST_PLAN.md](docs/test/TEST_PLAN.md)、
 [docs/test/FEATURE_MATRIX.md](docs/test/FEATURE_MATRIX.md)。

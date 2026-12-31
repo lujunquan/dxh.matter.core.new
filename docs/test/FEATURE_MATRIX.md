@@ -1,6 +1,6 @@
 # 功能状态矩阵（按当前代码整理）
 
-更新时间：2026-12-30。对照基线：`dxh.homekit.core`（Go + HomeKit HAP）。
+更新时间：2026-12-31。对照基线：`dxh.homekit.core`（Go + HomeKit HAP）。
 本文件只记录当前代码状态；`src/` 的业务逻辑已基本覆盖 Go 基线的云/LAN/RPS/MQTT/命令/存储/OTA/日志，
 Matter 层替代了 Go 的 HAP 服务。
 
@@ -9,7 +9,7 @@ Matter 层替代了 Go 的 HAP 服务。
 | 领域 | 实现位置 | 状态 |
 |---|---|---|
 | 云 HTTP API | `src/duwi/CloudApi.*` | Login/Token 刷新/10005·10006 重试、设备与群组清单、遥控器 RemoteLearnInfo、设备/群组批量命令 |
-| 设备/群组状态映射 | `src/host/DeviceStateMapper.*`、`src/model/*` | 38 个设备 type、14 个群组 type、27 个 profile、单位换算、部分状态合并 |
+| 设备/群组状态映射 | `src/host/DeviceStateMapper.*`、`src/model/ProfileTraits.h`、`src/model/*` | 38 个设备 type、14 个群组 type、27 个 profile、单位换算、部分状态合并；profile 元数据（名称/DeviceKind/group/必填状态/命令能力）由 `ProfileTraits` 单一来源派生 |
 | SQLite StateStore | `src/host/StateStore.*`、`src/host/HostRuntime.*` | schema v1→v3 迁移+备份、entity/endpoint_publication/binding/setup_pin 持久化、事务/重开/恢复；`duwiSqliteConfig.path/schema` 按 Go 语义拼接并在启动时自动创建目录 |
 | HostRuntime | `src/host/HostRuntime.*` | 云快照对账、pending/tombstone、RPS/LAN/MQTT 状态回填、binding 与 host_control_mode 持久化、网络探测、云/LAN 命令选路、群组逐主机下发 |
 | RPS 通道 | `src/host/RpsClient.*` | LINK/BIND/KEEPALIVE、DeviceValue/DeviceGroupValue 解析与状态机 |
@@ -21,7 +21,7 @@ Matter 层替代了 Go 的 HAP 服务。
 | 组合根 | `src/app/HostBridge.*` | host worker 线程、HostRuntime↔MatterRuntime 接线、MQTT 触发云重同步、unbind/clear/reboot/OTA 副作用 |
 | 本地管理 | `src/app/LocalAdminHttp.*`、`MatterAdmin.*` | 仅 loopback + bearer token；status/onboarding/commissioning window/fabrics/factory-reset |
 | OTA | `src/platform/OtaManifest.*`、`OtaInstaller.*`、`OtaBootGate.*`、`OtaCloudUpdater.*` | manifest SHA-256/Ed25519 校验、staging、原子切换、启动确认/回滚、云 OTA 下载安装与进度上报 |
-| 日志/电源 | `src/platform/Log*`、`LogUploader.*`、`HostPower.*` | 文件日志/轮转、HTTP 上传、系统重启 |
+| 日志/电源 | `src/platform/Log*`、`LogUploader.*`、`HostPower.*` | `DXH_LOG_*` 统一入口 + `LogBootstrap`（stderr）、JSON 行文件日志/轮转、`ScopedTraceId` 传播、HTTP 上传、系统重启 |
 
 ## 2. 部分完成 / 未完成（相对 Go 基线的功能差距）
 
@@ -73,7 +73,7 @@ Matter 层替代了 Go 的 HAP 服务。
 |---|---|---|
 | 命令返回语义 | Matter 命令成功只表示 host 接受；失败需返回非 Success；异步结果可区分 accepted/rejected/timeout/indeterminate | Matter write 在 `EnqueueCommand`/`SubmitCommand` 入队成功即返回 Success；云/LAN 的真实结果异步只打日志，不回传给控制器；`HostCommandStatus::kTimeout` 保留未实现，无 deadline/超时；无按实体 FIFO/合并/背压（仅全局有界队列，满时拒绝） |
 | 失败与离线下发 | 不得乐观写 Current；失败保留旧状态；断线不丢实体 | 状态只在 host 快照/事件后更新，已实现；命令离线时按选路走 LAN/云，无重试队列；LAN/云失败只记录结果 |
-| 群组 | 群组是独立实体，命令发群组 API/LAN 群组命令，不从成员聚合 | 已实现；只发布 `IsGroupRecordProfile` 的 11 个 profile（覆盖 Go 14 个 group type）；`RGBCWSegment`/未知 group 类型按 unsupported 跳过；无 Matter groupcast |
+| 群组 | 群组是独立实体，命令发群组 API/LAN 群组命令，不从成员聚合 | 已实现；只发布 `model::IsGroupProfile`（`ProfileTraits` 表）的 11 个 profile（覆盖 Go 14 个 group type）；`RGBCWSegment`/未知 group 类型按 unsupported 跳过；无 Matter groupcast |
 | 设备类型/模板 | 38 device type → Matter 设备类型/集群 | 27 profile、27 个 `BridgedDevice` 子类已实现并有 mapping 单测；部分语义债/认证债（如 C-01/C-02 的 ColorControl CT-only/HS 额外 server cluster、遥控器虚拟动作、CO2→AirQuality 推导）未经过真实控制器/认证验证 |
 | Reachable / 未知值 | host 不可用/offline → false；缺失不伪造 0/false；强制字段未知不发布 | `MatterRuntime` 已按 availability/online 计算 Reachable，缺失不覆盖、不可发布状态不建 endpoint；nullable/未知字段在部分集群的语义未逐一控制器验证 |
 | 订阅/属性上报 | 状态变化触发 AttributeChange 上报 | code-driven cluster 的 `MatterReportingAttributeChangeCallback` 已接；真实控制器订阅路径未验收（INT-03/CAP-04） |
@@ -84,7 +84,7 @@ Matter 层替代了 Go 的 HAP 服务。
 
 | 项 | Go 基线行为 | C++ 现状 / 差距 |
 |---|---|---|
-| 日志与上传 | lumberjack 轮转 + HTTP multipart 上传 | `Logger`/`LogUploader` 已实现 host 单测；真实服务器联调/权限/轮转长期运行未验证；配置里 `secretKey` 等敏感性由 config 管理 |
+| 日志与上传 | lumberjack 轮转 + HTTP multipart 上传 | `Logger`/`LogUploader` 已实现 host 单测；自有代码统一 `DXH_LOG_*`（SDK `ChipLog` 经重定向汇入）、关键路径（store/cloud/rps/lan/ota/admin-http）已补日志、`traceId` 已接入 MQTT/host tick/OTA；真实服务器联调/权限/轮转长期运行未验证；配置里 `secretKey` 等敏感性由 config 管理 |
 | OTA 升级 | 下载 zip → 解压 → 覆盖二进制 → 重启，MQTT 报进度 | 已实现 manifest SHA-256/Ed25519 校验、staging、原子切换、启动确认/回滚、云 OTA 下载/ZIP/安装/MQTT 进度；缺：生产 pinned 公钥（默认只能 hash-only）、anti-downgrade、systemd 重启脚本/unit、失败回滚的进程级实测 |
 | 配置与密钥 | 配置文件明文/加密字段，启动读取 | 本地 `config/hostconfig.yaml` + `config/appconfig.yaml` 已放置且可被 `HostConfig`/`AppConfig` 成功解析（2026-12-30 验证：环境 Develop、httpServiceListenPort 10001、sqlite `db/`+`duwi.db`）；两文件被 `.gitignore` 忽略，当前权限 `0644`，生产建议 `0600`；prod 编译期 VID/PID 仍为 `0x0000` 占位并被 `#error` 拦截，未提供真实 VID/PID、DAC/PAI/factory data |
 | HostBridge 真实路径 | Go 架构服务常驻 | 需要配置加载成功才启动；配置加载失败时 fail fast（退出码 1，不建 SQLite/不连云）；日志/HTTP 线程模型已实现，但缺 systemd 守护/自启动 |

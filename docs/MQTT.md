@@ -1,4 +1,4 @@
-# MQTT 云通道（HostRuntime phase 5）
+# MQTT 云通道
 
 本工程 MQTT 通道移植自 Go 基线 `dxh.homekit.core` 的：
 
@@ -26,7 +26,7 @@
 - 只支持明文 `mqtt://` / `tcp://`（与 Go `AddBroker(host+":"+port)` 一致）；`mqtts://` / `ssl://` 会被拒绝（`MqttClient` 无 TLS）。
 - `HostRuntime::Initialize()` 成功后即启动（不依赖 HTTP 登录，与 Go cloud service 一致）；失败不阻塞 HostRuntime 就绪，原因在 `MqttLastError()` / `GET /api/status` 的 `host.mqtt.lastError`。
 - `HostRuntime::Stop()` 停止并 join MQTT worker，清空未处理队列。
-- `duwiMqttBrokerConfig` 缺失、`host` 非法或 `k2/k3/k4` 为空时 MQTT 通道禁用；HostBridge 在启动日志中记录原因。
+- `duwiMqttBrokerConfig` 缺失、`host` 非法或 `k2/k3/k4` 为空时 MQTT 通道禁用；HostBridge 在启动日志中记录原因（`DXH_LOG_WARN/ERROR`）。
 
 凭据（`MqttClient` DUWI 模式，每次重连重算）：
 
@@ -108,7 +108,7 @@ Go 基线未订阅 core handler，本实现也忽略（计 `ignored` + warning�
 - `HostRuntime::MqttServiceStats()`：`received`、`decrypted`、`decryptFailures`、`emptyPayloads`、`unknownTopics`、`publishFailures`、`subscribeFailures`、`resubscribeAttempts`；
 - 连接/断开/订阅/解密失败/重试日志走 `platform/Log.h`（`./logs/log.log` 与控制台，见 `docs/LOGGING.md`）。
 
-## 6. 副作用接线（phase 6，已实现）
+## 6. 副作用接线（已实现）
 
 `binding` 表（StateStore schema v3）保存 `hostSequence/shortCode/houseNo/lanSecretKey/hostControlMode/create_time/update_time`：
 
@@ -139,6 +139,14 @@ Go 基线未订阅 core handler，本实现也忽略（计 `ignored` + warning�
 
 - `tests/test_mqtt_cloud_service.cpp`（117 checks）：broker URL 规范化、DUWI AES、配置映射、回环 broker 下的凭据连接/5 订阅/入站解密/各类丢弃/出站加密/断线重连/SUBACK 失败后 `Tick()` 重订阅；
 - `tests/test_host_runtime_mqtt.cpp`（249 checks）：`HostRuntime::Initialize()` 启动 MQTT、经回环 broker 走完整 `加密 PUBLISH → 解密 → 队列 → DrainMqttEvents → 回执加密 PUBLISH` 链路，覆盖上表所有 System/Terminal/Device 命令分支、队列上限丢弃、MQTT 禁用与错误凭据场景；
-- `tests/test_host_runtime_control.cpp`（103 checks）：binding 登录写入/控制模式持久化与重启恢复、`ClearHostEntities`（两种 clearBinding）、网络监视器、RPS/LAN 选路 gate、LAN UDP 设备命令加密帧与参数、`host_control_mode` 持久化；
+- `tests/test_host_runtime_control.cpp`（109 checks）：binding 登录写入/控制模式持久化与重启恢复、`ClearHostEntities`（两种 clearBinding）、网络监视器、RPS/LAN 选路 gate、LAN UDP 设备命令加密帧与参数、`host_control_mode` 持久化；
 - `tests/test_ota_cloud.cpp`（34 checks）：裸镜像/ZIP stored+deflate 安装、manifest 版本校验、CRC/缺项/HTTP/大小/根目录错误、进度回调、重启 hook；
 - 接入 `tests/run_host_tests.sh`（第 26、27、30、31 步）。
+
+## 8. 日志与 traceId
+
+- `MqttCloudService` 使用 `DXH_LOG_*`（前缀 `mqtt:`）记录启动/连接/断开/订阅/解密失败/
+  发布失败等；`HostRuntime` 在 `ApplyMqttMessageStateLocked` 解析入站命令后为当前线程设置
+  `ScopedTraceId("mqtt:" + traceId)`，该处理路径上的日志 `traceId` 字段与该消息一致；
+- host worker tick 的日志带 `hostd:<递增序号>` traceId（见 [LOGGING.md](LOGGING.md) §6.3）；
+- 配置加载失败等 Logger 安装前错误以 `[bootstrap]` 行写 stderr。

@@ -134,8 +134,8 @@ app ──▶ host ──▶ duwi / platform / model
 | [src/host/DeviceCommandBuilder.cpp](src/host/DeviceCommandBuilder.cpp) | 控制请求 → DUWI `commands` |
 | [src/host/RpsClient.cpp](src/host/RpsClient.cpp) / [LanUdpService.cpp](src/host/LanUdpService.cpp) / [MqttCloudService.cpp](src/host/MqttCloudService.cpp) | 三条推送/控制通道 |
 | [src/duwi/CloudApi.cpp](src/duwi/CloudApi.cpp) | 云 HTTP API |
-| [src/duwi/](src/duwi/) `Crypto/Json/Signatures/Mqtt*/UdpPackage/HttpClient/WebSocketClient` | 协议原语（无 I/O 或独立客户端） |
-| [src/platform/](src/platform/) `HostConfig/AppConfig/Log*/Ota*/SetupPasscode/SecureRandom` | 平台层 |
+| [src/duwi/](src/duwi/) `Crypto/Json/JsonValue/Signatures/Mqtt*/UdpPackage/HttpClient/WebSocketClient/TransportError` | 协议原语与传输客户端（`TransportError.h` 为错误类型；`NetInternal.*` 为内部实现） |
+| [src/platform/](src/platform/) `HostConfig/AppConfig/Log*（含 LogBootstrap）/Ota*/SetupPasscode/SecureRandom` | 平台层 |
 | [src/bridge/MatterRuntime.cpp](src/bridge/MatterRuntime.cpp) | 记录 → 动态 endpoint 投影、命令 sink、revision/hostEpoch 排序 |
 | [src/bridge/MatterRuntimeMapping.h](src/bridge/MatterRuntimeMapping.h) | EntityRecord → DeviceDescriptor（SDK 无关） |
 | [src/bridge/BridgeEndpointManager.cpp](src/bridge/BridgeEndpointManager.cpp) | 动态 endpoint 模板、分配、释放、BDBI 注册、发布恢复 |
@@ -145,12 +145,15 @@ app ──▶ host ──▶ duwi / platform / model
 | [src/bridge/EndpointPublicationJournal.cpp](src/bridge/EndpointPublicationJournal.cpp) | endpoint 发布变更日志（SDK 无关） |
 | [src/bridge/BridgeNodeName.cpp](src/bridge/BridgeNodeName.cpp) | `DUWI Bridge <短码>` 命名与 EP0 NodeLabel 种子 |
 | [src/model/EntityTypes.h](src/model/EntityTypes.h) | 规范实体模型（StableUid/ProfileId/EntityRecord/EntityState） |
+| [src/model/ProfileTraits.h](src/model/ProfileTraits.h) | ProfileId 元数据单一来源（名称/DeviceKind/group/必填状态/命令能力位） |
 | [src/model/DeviceTypes.h](src/model/DeviceTypes.h) | DeviceKind/DeviceState/DeviceDescriptor |
-| [src/model/ProfileValidation.cpp](src/model/ProfileValidation.cpp) / [UnitConversions.cpp](src/model/UnitConversions.cpp) | 发布前校验、单位换算 |
+| [src/model/ProfileValidation.cpp](src/model/ProfileValidation.cpp) / [UnitConversions.cpp](src/model/UnitConversions.cpp) | 发布前校验（由 ProfileTraits 派生）、单位换算 |
 | [config/CHIPProjectAppConfigCommon.h](config/CHIPProjectAppConfigCommon.h) | 动态 endpoint 数量等公共参数 |
 | [config/env/test/CHIPProjectAppConfig.h](config/env/test/CHIPProjectAppConfig.h) | 测试环境 VID/PID、测试配网开关 |
 | [config/env/prod/CHIPProjectAppConfig.h](config/env/prod/CHIPProjectAppConfig.h) | 正式环境 VID/PID、生产约束 |
 | [zap/dxh-bridge.zap](zap/dxh-bridge.zap) | 数据模型源文件 |
+| [tests/TestSupport.h](tests/TestSupport.h) / [HostRuntimeTestFixture.h](tests/HostRuntimeTestFixture.h) | 测试断言框架 / HostRuntime 测试共用固件 |
+| [tests/lib/common.sh](tests/lib/common.sh) | 各测试 runner 共用的 OpenSSL/SQLite 探测 |
 | [tests/test_device_types.cpp](tests/test_device_types.cpp) | DeviceTypes 契约单测 |
 | [tests/matter_capacity_integration/main.cpp](tests/matter_capacity_integration/main.cpp) | in-process 255 endpoint 容量 harness |
 
@@ -268,7 +271,7 @@ tests/check_repo_invariants.sh
 tests/run_matter_capacity_integration.sh   # 需 TCP 5540 空闲
 ```
 
-启动日志应包含（真实路径）：
+启动日志应包含（真实路径；Logger 安装前/配置加载失败看 stderr 的 `[bootstrap]` 行）：
 
 ```text
 HostConfig + AppConfig loaded (appConfig=config/appconfig.yaml stateStore=db/duwi.db); starting the real HostRuntime path
@@ -276,6 +279,11 @@ Bridge NodeLabel seeded: "DUWI Bridge <短码>"
 MatterRuntime initialized: ...
 DUWI Matter bridge ready (HostRuntime path): ...
 ```
+
+日志约定：自有代码统一用 `DXH_LOG_DEBUG/INFO/WARN/ERROR/FATAL`（`<组件>: <事件>` 前缀），
+SDK 的 `ChipLog*` 仅经 `ChipLogRedirect` 汇入；跨线程关联用 `ScopedTraceId`
+（MQTT `mqtt:<traceId>`、host tick `hostd:<seq>`、OTA `ota:<version>`）。
+详见 [docs/LOGGING.md](docs/LOGGING.md)。
 
 chip-tool 验证（动态 endpoint 号从 3 起，先用 `parts-list` 查看实际编号）：
 
@@ -308,8 +316,9 @@ $CT bridgeddevicebasicinformation read reachable 1 <endpoint>
 - 修改 ZAP 后行为未变化：确认 `.matter` 已更新，并做一次 `--clean` 构建。
 - 读属性返回 `Failure`：检查 `maxReadLength`、外部属性回调、以及该 cluster
   是否已变成 code-driven。
-- 启动后立即退出（退出码 1）且日志有 `HostConfig/AppConfig not loadable`：检查
-  `config/hostconfig.yaml`、`config/appconfig.yaml` 或 `DXH_APP_CONFIG`。
+- 启动后立即退出（退出码 1）：在 stderr 查找 `[bootstrap] ... HostConfig/AppConfig
+  not loadable` 行（此时 Logger 尚未安装），检查 `config/hostconfig.yaml`、
+  `config/appconfig.yaml` 或 `DXH_APP_CONFIG`。
 
 ---
 

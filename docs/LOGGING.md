@@ -9,7 +9,7 @@ connectedhomeip 的 C++ 实现放在 `src/platform/`，由组合根
 
 | 文件 | 职责 |
 |---|---|
-| `src/platform/Log.h/.cpp` | `Logger`：级别过滤、JSON 文件输出、控制台输出、轮转与保留、线程上下文 `traceId`、全局默认 logger 与 `DXH_LOG_*` 宏 |
+| `src/platform/Log.h/.cpp` | `Logger`：级别过滤、JSON 文件输出、控制台输出、轮转与保留、线程上下文 `traceId`、全局默认 logger、`DXH_LOG_*` 宏与 `LogBootstrap()`（Logger 安装前的 stderr 输出） |
 | `src/platform/LogUploader.h/.cpp` | `LogUploader`：后台线程扫描已轮转日志并 multipart 上传到日志服务器，成功后删除 |
 | `src/app/HostBridge.cpp` | 装配：`CreateFromEnvironment()` 读取 `HostConfig` + `AppConfig` 创建 `Logger` 并设为默认；把 Matter SDK 的 `ChipLog*` 通过 `SetLogRedirectCallback` 重定向进 `Logger`；`Start()` 启动上传线程，`Stop()` 停止上传线程，`~HostBridge()` 解除重定向并清空默认 logger |
 
@@ -39,7 +39,7 @@ Matter SDK `ChipLog` 类别映射：
 | `kLogCategory_Progress` | Info |
 | `kLogCategory_Detail` / `kLogCategory_Automation` | Debug |
 
-`caller` 记为 `chip/<模块短名>`（如 `chip/SVR`）。
+`caller` 记为 `chip/<模块短名>`（如 `chip/SVR`）；业务代码已统一使用 `DXH_LOG_*`，caller 为 `文件:行号`，`chip/` 仅用于 SDK 内部日志。
 
 ## 3. 输出
 
@@ -172,6 +172,8 @@ DXH_LOG_INFO("endpoint %u restored for %s", endpoint, uid.c_str());
 - `DXH_LOG_DEBUG/INFO/WARN/ERROR/FATAL` 支持 printf 格式，编译期有
   `format(printf)` 检查；未安装默认 logger（宿主单测、或组合根安装之前）
   或级别未启用时为空操作；
+- 该窗口内需要保留的启动信息用 `platform::LogBootstrap("...", ...)`（stderr，
+  固定 `[bootstrap] <timestamp> <message>`），例如配置加载失败与 setup-pin bootstrap；
 - `platform::Logger` 的所有方法线程安全，可从 Matter 线程、host worker、HTTP
   线程同时写入；
 - 需要显式 caller 或已有 `va_list` 时用 `WriteWithCaller()`；
@@ -194,3 +196,4 @@ DXH_LOG_INFO("endpoint %u restored for %s", endpoint, uid.c_str());
 - 两者都接入 `tests/run_host_tests.sh`（第 28、29 步）。
 - `LogUploader` 的告警通过 `Logger::Write(level, __FILE__, __LINE__, ...)` 输出，
   `caller` 保留真实源码位置，不再使用写死的 `platform/LogUploader.cpp`。
+- 日志套件与上传套件都使用 `tests/TestSupport.h` 的共享断言框架。

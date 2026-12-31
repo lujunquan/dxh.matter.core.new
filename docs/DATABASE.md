@@ -751,6 +751,9 @@ Open(path)
 
 `StateStore` 使用 `StateStoreStatus { code, sqliteCode, detail }` 返回错误；
 `sqliteCode` 保留扩展 SQLite 结果码，`detail` 仅用于日志诊断，不应被解析。
+打开/配置/迁移/schema 校验失败与损坏行会同时以 `DXH_LOG_ERROR` 输出 `store: ...`
+前缀的错误（含 path/code/detail，见 [LOGGING.md](LOGGING.md)）；返回码仍由调用方
+（HostRuntime/HostBridge）处理。
 
 | 错误码 | 典型触发 |
 |---|---|

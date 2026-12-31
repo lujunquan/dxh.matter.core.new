@@ -1,6 +1,6 @@
 # docs/test — 测试与验收资料索引
 
-更新时间：2026-12-30；设计文档 `docs/DESIGN.md`；旧 HomeKit 基线 `dxh.homekit.core`。
+更新时间：2026-12-31；设计文档 `docs/DESIGN.md`；旧 HomeKit 基线 `dxh.homekit.core`。
 
 | 文件 | 内容 |
 |---|---|
@@ -15,5 +15,9 @@
 - `./scripts/test.sh`：SDK 无关的 domain/catalog/event-queue 单测。
 - `./tests/run_host_tests.sh`：33 步宿主测试（需 OpenSSL、sqlite3；不依赖 Matter SDK）。
 - `./tests/run_matter_capacity_integration.sh`：in-process 255 endpoint provider 集成测试（需 5540 空闲）。
+
+测试支撑层：断言统一用 `tests/TestSupport.h`；HostRuntime 系列共用
+`tests/HostRuntimeTestFixture.h`；各 runner 的 OpenSSL/SQLite 探测来自
+`tests/lib/common.sh`。
 
 状态口径：`PASS-HOST` 仅表示宿主代码可编译、单测通过，**不等于 Matter 控制器/认证或 Linux ARM 验收**。

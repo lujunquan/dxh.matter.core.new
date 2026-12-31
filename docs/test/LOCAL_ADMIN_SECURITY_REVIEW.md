@@ -1,9 +1,9 @@
-# Local admin HTTP — security claim review（round 2，2026-12-24（2026-12-30 更新索引））
+# Local admin HTTP — security claim review（round 2，2026-12-24（2026-12-31 更新））
 
 Scope: `src/app/LocalAdminHttp.{h,cpp}`、`MatterAdmin.{h,cpp}`、`HostBridge::StartAdminHttp`、
 `HostBridge` 的 admin 回调，及 `tests/test_local_admin_http.cpp` / `tests/run_local_admin_http_test.sh`
-（**472 checks**, round 1 为 282）。本轮独立复跑 local-admin suite：`472 checks, 0 failure`。
-宿主 runner 共 32 步，本套件为 `[24/32]`（local admin）、`[25/32]`（OTA）。
+（**494 checks**，2026-12-31 更新；review 记录时为 472，round 1 为 282）。本轮独立复跑 local-admin suite：`494 checks, 0 failure`。
+宿主 runner 共 33 步，本套件为 `[24/33]`（local admin）、`[25/33]`（OTA）。
 
 **结论：round2 新增路由都在同一 bearer token 门后；fabric/remove 的确认短语绑定 index、factory-reset
 确认短语固定；未发现认证绕过。onboarding 200 的 payload/usable 区分与 factory-reset scope 已在代码/测试中
@@ -34,10 +34,10 @@ Scope: `src/app/LocalAdminHttp.{h,cpp}`、`MatterAdmin.{h,cpp}`、`HostBridge::S
 - onboarding 200 可能 `payloadAvailable=true` 而 `usable=false`（commissioning window 未开）——不表示可立即配对；
   仅在 `usable=true`（窗口开）时可用。setup payload/manual code 是真实敏感凭证，token 泄漏会扩大影响。
 - fabric remove 的确认短语绑定 index（防错删）；factory reset 是固定短语 **不是 nonce**，重放防护依赖 token。
-- 未设 rate limiting / 无持久审计（只有 ChipLog，不含 token）；单测不含 HostBridge 级 env gating；`MatterAdmin`
+- 未设 rate limiting / 无持久审计（只有 `DXH_LOG_*` 日志（统一日志入口；此前为 ChipLog），不含 token）；单测不含 HostBridge 级 env gating；`MatterAdmin`
   的 SDK 调用没有 host 单测；未发现 SDK commissioning-window smoke 的落盘证据，未独立复跑。
 - 无 `/homekit/pin`、无 onboarding 伪造数据；无 OTA HTTP 路由。
-- 本轮 local-admin 472 checks（较上一轮 +5：/api/status 的 OTA `enabled/action/releaseId/trialBootCount/confirmationPending` 字段断言）；
+- 本次 local-admin 494 checks（断言框架迁移到 `tests/TestSupport.h` 后仍覆盖原有全部断言；较 review 首版 +22）；
 - OTA gate：`/api/status` 新增只读 `ota` 对象；无 OTA 控制/下载路由。
 
-复跑：`tests/run_local_admin_http_test.sh` → **472 checks, 0 failure**（2026-12-24 本轮独立复跑）。
+复跑：`tests/run_local_admin_http_test.sh` → **494 checks, 0 failure**（2026-12-31 更新复跑；review 记录原为 472）。

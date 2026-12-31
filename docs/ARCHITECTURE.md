@@ -13,12 +13,12 @@
 
 | 层 | 目录 | 是否依赖 Matter SDK | 职责 |
 |---|---|---|---|
-| 领域模型 | `src/model` | 否 | `EntityRecord`、`ProfileId`、`EntityState`、`StableUid`；`DeviceKind`/`DeviceDescriptor`/`DeviceState`；单位换算与发布前校验 |
-| 协议原语 | `src/duwi` | 否 | DUWI 签名/加密/JSON/MQTT 编解码/HTTP/WebSocket/UDP 帧/CloudApi |
+| 领域模型 | `src/model` | 否 | `EntityRecord`、`ProfileId`、`EntityState`、`StableUid`；`ProfileTraits`（profile 元数据单一来源）；`DeviceKind`/`DeviceDescriptor`/`DeviceState`；单位换算与发布前校验 |
+| 协议原语 | `src/duwi` | 否 | DUWI 签名/加密/JSON/MQTT 编解码/HTTP/WebSocket/UDP 帧/CloudApi（传输错误统一 `TransportError`） |
 | 主机运行时 | `src/host` | 否 | `HostRuntime`、`EntityCatalog`、`StateStore`（SQLite）、状态映射/命令构造、RPS/LAN/MQTT 服务、命令队列 |
 | 平台层 | `src/platform` | 否 | `HostConfig`/`AppConfig`、日志与上传、OTA、setup PIN、电源与随机数 |
 | 桥接层 | `src/bridge` | 是 | 动态 endpoint、cluster/BDBI、属性读写、`MatterRuntime`（记录→endpoint 投影）、endpointId 持久分配 |
-| 应用层 | `src/app` | 是 | 组合根、生命周期、`HostBridge`（两运行时接线）、本地管理 HTTP、`MatterAdmin`、`SetupPasscodeArgs`、`BridgeConfigurationManager` |
+| 应用层 | `src/app` | 是 | 组合根、生命周期、`HostBridge`（两运行时接线）、本地管理 HTTP、`MatterAdmin`、`SetupPasscodeArgs`、`BridgeConfigurationManager`（`dxh::app`） |
 | 数据模型 | `zap/` | 构建期 | 固定 endpoint 与 cluster/attribute 集合 |
 
 依赖方向严格单向：
@@ -105,7 +105,8 @@ main()
  │    └─ ApplicationInit() → BridgeApplication::Init()
  │         ├─ BridgeEndpointManager::Initialize()   (动态起点=3，禁用 EP2 placeholder)
  │         ├─ HostBridge::CreateFromEnvironment()
- │         │    HostConfig/AppConfig 缺失/不可解析 → 记错误、停止事件循环、退出码 1
+ │         │    HostConfig/AppConfig 缺失/不可解析 → LogBootstrap 写 stderr、停止事件循环、退出码 1
+ │         │    配置加载成功后安装 Logger，并把 SDK ChipLog 重定向进 Logger
  │         ├─ InstallCommissionableDeviceName("DUWI Bridge <短码>")  (mDNS DN)
  │         ├─ SeedBridgeNodeLabel(短码)                              (EP0 NodeLabel)
  │         ├─ MatterRuntime::Initialize()          (安装写/命令 handler)
@@ -128,6 +129,17 @@ main()
 - OTA（`src/platform/Ota*`）：MQTT `ota_upgrade` 系统命令或本地管理触发
   `OtaCloudUpdater` 下载安装；`OtaInstaller` staging/原子切换 `current`；
   重启后 `OtaBootGate` 确认健康或自动回滚（`DXH_OTA_ROOT` 启用）。
+
+### 2.5 日志与可观测性
+
+- 自有代码统一用 `DXH_LOG_DEBUG/INFO/WARN/ERROR/FATAL`（消息前缀 `<组件>: <事件>`）；
+  Matter SDK 自身的 `ChipLog*` 由 `HostBridge` 安装的 `ChipLogRedirect` 汇入同一
+  `platform::Logger`（JSON 行写 `<logDirectory>/log.log`，按 `systemConfig.logReportLevels`
+  过滤，支持轮转与 HTTP 上传）。
+- Logger 安装前的启动阶段（配置加载失败、`SetupPasscodeArgs`）使用 `platform::LogBootstrap()`
+  写 stderr 的 `[bootstrap] <时间戳> ...` 行；宿主单测中无默认 Logger 时 `DXH_LOG_*` 为空操作。
+- `ScopedTraceId` 为线程级日志上下文：MQTT 命令处理 `mqtt:<traceId>`、host worker tick
+  `hostd:<递增序号>`、云 OTA 线程 `ota:<version>`；细节见 [LOGGING.md](LOGGING.md)。
 
 ---
 
@@ -197,7 +209,7 @@ main()
 | 需求 | 修改位置 |
 |---|---|
 | 新云接口/协议 | `src/duwi/`（原语/CloudApi）+ `src/host/HostRuntime.cpp` |
-| 新设备类型/映射 | `src/model/EntityTypes.h`（ProfileId/EntityState）+ `DeviceStateMapper`、`DeviceCommandBuilder`、`UnitConversions` + `MatterRuntimeMapping.h` + `BridgeEndpointManager`（模板）+ `BridgedDevice` 子类 + ZAP endpoint 2 |
+| 新设备类型/映射 | `src/model/ProfileTraits.h`（profile 名称/分组/DeviceKind/必填状态/命令能力）+ `EntityTypes.h`（ProfileId/EntityState）+ `DeviceStateMapper`、`DeviceCommandBuilder`、`UnitConversions` + `MatterRuntimeMapping.h` + `BridgeEndpointManager`（模板）+ `BridgedDevice` 子类 + ZAP endpoint 2 |
 | 新主机通道/事件 | `src/host/` 新服务 + `HostRuntime` 队列与 `Drain*()` + `HostBridge` 周期循环 |
 | 新管理接口 | `src/app/LocalAdminHttp.*` 路由 + `HostBridge`/`MatterAdmin` 回调 |
 | 新配置项 | `src/platform/AppConfig.*`/`HostConfig.*` + `host::MakeHostRuntimeOptions` |
